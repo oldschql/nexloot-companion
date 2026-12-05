@@ -4,6 +4,8 @@
 -- angemeldet hat, schreibt die Gruppen in die Raid-Helper-Komposition (Comp-Tool) und lässt Raid-Helper sie im
 -- Kanal des Events posten (mit Erwähnungen, mit Premium auch Bestätigen/Absagen; der Post aktualisiert sich).
 -- Umgekehrt holt der Setup-Editor auf Knopfdruck eine Aufstellung, die im Comp-Tool von Raid-Helper gebaut wurde.
+-- Ab Webapp 0.41: Kategorien (z. B. "Gruppe 1", "Gruppe 2", "Flex") gehen als Trenner (Überschriften) zu Raid-Helper
+-- und kommen beim Übernehmen als Kategorien zurück.
 --
 -- Einmal im Supabase "SQL Editor" ausführen (Run) – NACH nexloot_konten.sql. Kann gefahrlos noch einmal
 -- ausgeführt werden. Vorher in Supabase -> Vault zwei Secrets anlegen (siehe ANLEITUNG, Schritt 10):
@@ -13,8 +15,9 @@
 -- Braucht die Erweiterung "http" (wird unten eingeschaltet; geht auch unter Database -> Extensions) und für das
 -- Senden die Edge Function "nexloot-raidhelper" (Datei nexloot-raidhelper.ts, ANLEITUNG Schritt 10): Änderungen
 -- nimmt Raid-Helper direkt aus der Datenbank nicht an.
--- English: optional Raid-Helper connection (GUIDE.txt, step 10). Needs the Vault secrets raidhelper_key and
--- raidhelper_server and the edge function nexloot-raidhelper. Run after nexloot_konten.sql. Safe to run again.
+--
+-- English: optional Raid-Helper connection (GUIDE.txt, step 10). Create the two Vault secrets first,
+-- then run this whole file once in the Supabase "SQL Editor" after nexloot_konten.sql. Safe to run again.
 -- =====================================================================
 
 do $$
@@ -450,7 +453,7 @@ end $$;
 -- Charakter mit der Klasse des Platzes, sonst der Lieblings-Charakter, sonst der erste; ohne Verknüpfung ein
 -- Charakter der Gilde mit genau diesem Namen. Jeder Charakter höchstens einmal.
 -- Rückgabe: {"title", "groupCount", "slotCount", "slots": [{"group", "slot", "name", "char" (fehlt = keiner gefunden),
--- "cls", "spec", "confirmed", "linked"}]}
+-- "cls", "spec", "confirmed", "linked"}], "cats": [{"g": ab welcher Gruppe (0 = die erste), "n": Name}] (0.41: die Trenner)}
 create or replace function public.nexloot_rh_comp(p_guild text, p_event text)
 returns jsonb
 language plpgsql volatile security definer
@@ -465,6 +468,7 @@ declare
   ch text;
   wcls text;
   did text;
+  cats jsonb;
 begin
   perform public.nexloot_need_officer(p_guild);
   if coalesce(p_event, '') !~ '^\d{5,25}$' then raise exception 'NexLoot: ungültiges Raid-Helper-Event'; end if;
@@ -498,7 +502,17 @@ begin
     out := out || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('group', x.g, 'slot', x.s, 'name', coalesce(nullif(btrim(x.v->>'name'), ''), '?'),
              'char', ch, 'cls', x.v->>'className', 'spec', x.v->>'specName', 'confirmed', x.v->>'isConfirmed', 'linked', did is not null)));
   end loop;
-  return jsonb_build_object('title', cr->>'title', 'groupCount', cr->'groupCount', 'slotCount', cr->'slotCount', 'slots', out);
+  -- 0.41: Trenner (Überschriften wie "Gruppe 1" oder "Austausch-/Ersatzleute") -> Kategorien der Webapp: vor welcher Gruppe
+  -- (gezählt nach Position: so viele Gruppen stehen davor) und Name
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'g', (select count(*) from jsonb_array_elements(public.nexloot_rh_arr(cr->'groups')) as gg(v)
+                  where coalesce(nullif(substring(gg.v->>'position' from '^\d+'), '')::int, 0) < d.dp),
+           'n', left(btrim(d.v->>'name'), 40)) order by d.dp, d.ix), '[]'::jsonb)
+    into cats
+    from (select t.v, t.ix, coalesce(nullif(substring(t.v->>'position' from '^\d+'), '')::int, 0) as dp
+            from jsonb_array_elements(public.nexloot_rh_arr(cr->'dividers')) with ordinality as t(v, ix)) d
+   where coalesce(btrim(d.v->>'name'), '') <> '';
+  return jsonb_build_object('title', cr->>'title', 'groupCount', cr->'groupCount', 'slotCount', cr->'slotCount', 'slots', out, 'cats', cats);
 end $$;
 
 -- Setup an ein Raid-Helper-Event hängen (leer = lösen). Ändert das Setup selbst nicht.
@@ -563,6 +577,12 @@ declare
   cname text;
   sname text;
   grp jsonb;
+  ccats jsonb;
+  gnames jsonb;
+  dvs jsonb;
+  dpos int;
+  dk int;
+  pl jsonb;
   nouser text[] := '{}';
   nosign text[] := '{}';
   noclass text[] := '{}';
@@ -665,12 +685,37 @@ begin
                  'isConfirmed', coalesce(conf->>coalesce(did, 'n:' || lower(nm)), 'unconfirmed'))));
     end loop;
   end loop;
-  -- Gruppen (Namen aus Raid-Helper behalten); Anzeige-Einstellungen der Komposition bleiben, wie sie bei Raid-Helper sind
-  select jsonb_agg(jsonb_build_object('name', coalesce((select x.v->>'name' from jsonb_array_elements(public.nexloot_rh_arr(cr->'groups')) as x(v)
-                                                        where x.v->>'position' = i::text limit 1), 'Group ' || i), 'position', i) order by i)
-    into grp from generate_series(1, ng) as i;
+  -- Gruppen (Namen aus Raid-Helper behalten: die k-te Gruppe der bisherigen Komposition, nach Position) und 0.41: Trenner aus
+  -- den Kategorien der Webapp (data.cats: ab welcher Gruppe, Name). Gruppen und Trenner teilen sich die Positionen:
+  -- Trenner "Gruppe 1" (1), Gruppe 1 (2), Gruppe 2 (3), Trenner "Gruppe 2" (4), Gruppe 3 (5) ...
+  -- Anzeige-Einstellungen der Komposition bleiben, wie sie bei Raid-Helper sind.
+  select coalesce(jsonb_object_agg(k.cg::text, k.cn), '{}'::jsonb) into ccats
+    from (select distinct on (c.cg) c.cg, c.cn
+            from (select floor((x.v->>'g')::numeric)::int as cg, x.ix,
+                         left(btrim(case when jsonb_typeof(x.v->'n') = 'string' then x.v->>'n' else '' end), 40) as cn
+                    from jsonb_array_elements(public.nexloot_rh_arr(s.data->'cats')) with ordinality as x(v, ix)
+                   where jsonb_typeof(x.v) = 'object' and jsonb_typeof(x.v->'g') = 'number') c
+           where c.cg >= 0 and c.cg < ng
+           order by c.cg, c.ix) k;
+  select coalesce(jsonb_agg(y.v->>'name' order by y.gp, y.ix), '[]'::jsonb) into gnames
+    from (select t.v, t.ix, coalesce(nullif(substring(t.v->>'position' from '^\d+'), '')::int, 0) as gp
+            from jsonb_array_elements(public.nexloot_rh_arr(cr->'groups')) with ordinality as t(v, ix)) y;
+  grp := '[]'::jsonb; dvs := '[]'::jsonb; dpos := 0; dk := 0;
+  for gix in 1 .. ng loop
+    if ccats ? (gix - 1)::text then
+      dk := dk + 1; dpos := dpos + 1;
+      dvs := dvs || jsonb_build_array(jsonb_build_object('name', coalesce(nullif(ccats->>((gix - 1)::text), ''), 'Kategorie ' || dk), 'position', dpos));
+    end if;
+    dpos := dpos + 1;
+    grp := grp || jsonb_build_array(jsonb_build_object('name', coalesce(nullif(gnames->>(gix - 1), ''), 'Group ' || gix), 'position', dpos));
+  end loop;
+  pl := jsonb_build_object('title', left(s.title, 100), 'groupCount', ng, 'slotCount', 5, 'groups', grp, 'slots', slots);
+  -- Trenner nur mitschicken, wenn es Kategorien gibt oder bei Raid-Helper welche stehen (die werden so ersetzt bzw. entfernt)
+  if jsonb_array_length(dvs) > 0 or jsonb_array_length(public.nexloot_rh_arr(cr->'dividers')) > 0 then
+    pl := pl || jsonb_build_object('dividers', dvs);
+  end if;
   return jsonb_build_object(
-    'payload', jsonb_build_object('title', left(s.title, 100), 'groupCount', ng, 'slotCount', 5, 'groups', grp, 'slots', slots),
+    'payload', pl,
     'nouser', to_jsonb(nouser), 'nosignup', to_jsonb(nosign), 'skipped', to_jsonb(noclass), 'guessed', to_jsonb(guessed));
 end $$;
 
@@ -705,6 +750,10 @@ begin
   cr := public.nexloot_rh_call('GET', '/comps/' || s.rh_event);
   b := public.nexloot_rh_build(p_guild, s, ev, case when public.nexloot_rh_okay(cr) then cr->'body' else null end);
   res := public.nexloot_rh_call('PATCH', '/comps/' || s.rh_event, b->'payload');
+  if not public.nexloot_rh_okay(res) and (b->'payload') ? 'dividers' and coalesce((res->>'status')::int, 0) in (400, 422) then
+    -- 0.41: Trenner (Kategorien) abgelehnt - dann ohne sie (die Gruppen sind wichtiger)
+    res := public.nexloot_rh_call('PATCH', '/comps/' || s.rh_event, (b->'payload') - 'dividers');
+  end if;
   if not public.nexloot_rh_okay(res) and coalesce(res->'body'->>'reason', '') ~* 'unknown comp' then
     raise exception 'NexLoot: Raid-Helper hat für dieses Event noch keine Komposition - bei Raid-Helper einmal das Comp-Tool des Events öffnen, dann noch einmal senden';
   end if;

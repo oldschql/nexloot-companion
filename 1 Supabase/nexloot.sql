@@ -7,7 +7,7 @@
 -- English: run this whole file once in the Supabase "SQL Editor" (Run).
 -- Before that, at the very bottom, replace 'MyGuild' with your guild ID and
 -- HIER-EIN-LANGES-PASSWORT with a long write password of your own.
--- Safe to run again, e.g. to change the password.
+-- Safe to run again, e.g. to change the password (it sets the password from the bottom again).
 -- =====================================================================
 
 create extension if not exists pgcrypto with schema extensions;
@@ -248,11 +248,15 @@ end $$;
 revoke all on function public.nexloot_decay(timestamptz) from public, anon, authenticated;
 revoke all on function public.nexloot_decay_boundary(timestamptz) from public, anon, authenticated;
 
--- Zeitplan: alle 15 Minuten nachsehen, ob der Verfall fällig ist (die Funktion macht ihn nur einmal pro Woche).
--- So passt es auch bei Sommer-/Winterzeit, und ein verpasster Lauf wird sofort nachgeholt.
-create extension if not exists pg_cron with schema pg_catalog;
-select cron.unschedule(jobid) from cron.job where jobname = 'nexloot-verfall';
-select cron.schedule('nexloot-verfall', '*/15 * * * *', 'select public.nexloot_decay()');
+-- Ab NexLoot 0.50 (Loot Council) gibt es keinen wöchentlichen Coin-Verfall mehr: Ein alter Zeitplan wird hier
+-- entfernt, ein neuer nicht angelegt. (Zurück zu den Coins: "alt - nur fuer Coins\nexloot_verfall.sql" ausführen.)
+-- English: from NexLoot 0.50 (loot council) there is no weekly coin decay. An old schedule is removed here.
+do $$
+begin
+  if to_regclass('cron.job') is not null then
+    perform cron.unschedule(jobid) from cron.job where jobname = 'nexloot-verfall';
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------------
 -- >>> SCHREIB-PASSWORT <<<   Gilden-Kennung und Passwort hier eintragen.

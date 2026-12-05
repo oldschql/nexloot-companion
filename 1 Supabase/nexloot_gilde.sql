@@ -2,14 +2,18 @@
 -- NexLoot – Gildenübersicht und Meilensteine (Addon 0.29, Companion-App 1.7)
 -- Einmal im Supabase "SQL Editor" ausführen (Run). Kann gefahrlos noch einmal ausgeführt werden.
 -- Braucht die Grundeinrichtung aus nexloot.sql (Schreib-Passwort).
+-- Stand Companion-App 1.8.3: Meilensteine bei Level 40, 45 und 60. Bis 1.8.2 gab es auch einen bei 25 -
+-- die fallen beim Ausführen weg.
 --
 -- Die Companion-App eines Offiziers lädt die Gildenliste hoch (Level, Klasse, Rang, zuletzt online,
--- dazu Rolle, Talente und Berufe der Spieler mit NexLoot 0.29). Steigt jemand über Level 25, 40 oder 60,
--- legt die Datenbank genau einen Meilenstein an - auch wenn mehrere Offiziere hochladen. Eine Companion-App
--- mit Discord-Webhook holt neue Meilensteine ab (reserviert sie, damit nur einer postet) und postet sie.
+-- dazu Rolle, Talente und Berufe der Spieler mit NexLoot 0.29). Steigt jemand über Level 40 (ab da
+-- Dual-Spec), 45 oder 60 (Legacy-Punkte), legt die Datenbank genau einen Meilenstein an - auch wenn mehrere
+-- Offiziere hochladen. Eine Companion-App mit Discord-Webhook holt neue Meilensteine ab (reserviert sie,
+-- damit nur einer postet) und postet sie.
 -- Die Webapp liest beide Tabellen (nur lesen).
--- English: optional guild overview and level milestones (add-on 0.29, companion app 1.7).
--- Run this whole file once in the Supabase "SQL Editor" after nexloot.sql. Safe to run again.
+--
+-- English: optional guild overview and level milestones (40, 45, 60) for the website (add-on 0.29,
+-- companion app 1.7). Run this whole file once in the Supabase "SQL Editor" after nexloot.sql. Safe to run again.
 -- =====================================================================
 
 create table if not exists public.nexloot_members (
@@ -37,7 +41,7 @@ create table if not exists public.nexloot_milestones (
   guild  text   not null,
   name   text   not null,
   kind   text   not null,        -- 'level'
-  value  int    not null,        -- 25 / 40 / 60
+  value  int    not null,        -- 40 / 45 / 60
   place  int,                    -- der Wievielte der Gilde (bei Level 60)
   class  text,
   at     bigint not null,        -- wann erreicht (so genau, wie es das Addon weiß)
@@ -49,6 +53,9 @@ create table if not exists public.nexloot_milestones (
 alter table public.nexloot_milestones add column if not exists created bigint not null default (extract(epoch from now()))::bigint;
 alter table public.nexloot_milestones add column if not exists posted_at bigint;
 alter table public.nexloot_milestones add column if not exists posted_by text;
+-- Bis Companion-App 1.8.2 gab es auch einen Meilenstein bei Level 25. In WoW Forever gibt es Legacy-Punkte
+-- erst mit 45 und 60, deshalb fallen alte Einträge bei 25 weg.
+delete from public.nexloot_milestones where kind = 'level' and value = 25;
 create index if not exists nexloot_milestones_guild_idx on public.nexloot_milestones (guild, at desc);
 
 -- lesen darf jeder (Webapp), schreiben nur über die Funktion unten
@@ -129,7 +136,7 @@ begin
       cur.level := lvl;
     end if;
     if lvl > cur.level and cur.level > 0 then
-      foreach th in array array[25, 40, 60] loop
+      foreach th in array array[40, 45, 60] loop
         if cur.level < th and lvl >= th then
           pl := null;
           if th = 60 then

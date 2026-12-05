@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # sonst ist Invoke-WebRequest in Windows PowerShell 5.1 sehr langsam
 . (Join-Path $PSScriptRoot 'NexLootCore.ps1')
 
-$script:AppVersion = '1.8.2'
+$script:AppVersion = '1.13.0'
 if (-not $DataDir) { $DataDir = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'NexLootCompanion' }
 $script:DataDir = $DataDir
 $script:ConfigPath = Join-Path $DataDir 'config.json'
@@ -252,9 +252,9 @@ function Show-NexSetup($Raw) {
     $dhint.Text = 'Nach jedem Raid eine Zusammenfassung in einen Discord-Kanal (Webhook: Kanal → Einstellungen → Integrationen). Geheim halten!'
     $dhint.SetBounds(186, $script:sy - 6, 400, 30); $dhint.ForeColor = [System.Drawing.Color]::FromArgb(255, 90, 90, 90); $f.Controls.Add($dhint)
     $script:sy += 28
-    # 1.7: Gilden-Meilensteine (Level 25/40/60) - in denselben Kanal oder einen eigenen
+    # 1.7: Gilden-Meilensteine (1.8.3: Level 40/45/60) - in denselben Kanal oder einen eigenen
     $msOn = New-Object System.Windows.Forms.CheckBox
-    $msOn.Text = 'Gilden-Meilensteine posten (Level 25 / 40 / 60, erster 60er)'; $msOn.SetBounds(186, $script:sy - 4, 400, 22); $msOn.Checked = $true; $f.Controls.Add($msOn)
+    $msOn.Text = 'Gilden-Meilensteine posten (Level 40 / 45 / 60, erster 60er)'; $msOn.SetBounds(186, $script:sy - 4, 400, 22); $msOn.Checked = $true; $f.Controls.Add($msOn)
     $script:sy += 24
     & $add 'Webhook Meilensteine:' 'discordMs' $true
     $mhint = New-Object System.Windows.Forms.Label
@@ -399,7 +399,7 @@ function Show-NexSetup($Raw) {
         $none = [ordered]@{ parse = (New-Object System.Collections.ArrayList) }
         $msgs = @()
         if (Test-NexWebhookUrl $u) { $msgs += , @($u, 'NexLoot Companion: Test – der Webhook funktioniert. Nach jedem Raid kommt hier die Zusammenfassung.') }
-        if ($mu) { $msgs += , @($mu, 'NexLoot Companion: Test – hier kommen die Gilden-Meilensteine (Level 25, 40, 60).') }
+        if ($mu) { $msgs += , @($mu, 'NexLoot Companion: Test – hier kommen die Gilden-Meilensteine (Level 40, 45, 60).') }
         if ($su) { $msgs += , @($su, 'NexLoot Companion: Test – hier kommen die Raid-Setups aus der Webapp.') }
         $okAll = $true; $err = ''
         foreach ($x in $msgs) {
@@ -593,6 +593,20 @@ function Invoke-NexTick([switch] $Force) {
             foreach ($u in @($script:cfg.discordUrl, $script:cfg.msUrl)) { if ($u) { $em = $em.Replace($u, '(Webhook)') } }
             Write-NexLog ('Gildenliste: ' + $em)
         }
+        # 1.9: Rezepte (Berufe) fuer die Webapp
+        try {
+            $rres = Invoke-NexRecipes $ctx $res
+            if ($rres.Uploaded) { Write-NexLog $rres.Message }
+            if ($rres.Error -and $rres.Error -ne $script:lastRecipeError) { Write-NexLog $rres.Error; Show-NexBalloon $rres.Error 'Warning' }
+            $script:lastRecipeError = $rres.Error
+        } catch { Write-NexLog ('Rezepte: ' + $_.Exception.Message) }
+        # 1.10: Ausruestung fuer die Webapp (Reiter Gilde, Raid-Planer)
+        try {
+            $gres = Invoke-NexGear $ctx $res
+            if ($gres.Uploaded) { Write-NexLog $gres.Message }
+            if ($gres.Error -and $gres.Error -ne $script:lastGearError) { Write-NexLog $gres.Error; Show-NexBalloon $gres.Error 'Warning' }
+            $script:lastGearError = $gres.Error
+        } catch { Write-NexLog ('Ausrüstung: ' + $_.Exception.Message) }
         # 1.8: Raid-Setups aus der Webapp nach Discord (neu, geaendert, entfernt)
         try {
             $sres = Invoke-NexSetupPosts $ctx
@@ -668,6 +682,20 @@ function Show-NexStatusBox {
         if ($script:lastRoster) { $gl += ' (' + $script:lastRoster.Members + ' Mitglieder)' }
         $lines += $gl
     } else { $lines += 'Gildenliste: noch nicht hochgeladen (kommt von Offizieren mit NexLoot 0.29)' }
+    $rcu = ConvertTo-NexMap $script:state['recipesUp'] # 1.9: Rezepte
+    if ($rcu.Count -gt 0) {
+        $rl = 'Rezepte: ' + $rcu.Count + ' Rezeptlisten in der Webapp'
+        $rua = Get-NexLong $script:state['recipesUpAt']
+        if ($rua -gt 0) { $rl += ' (zuletzt hochgeladen ' + (Format-NexDate $rua 'dd.MM. HH:mm') + ')' }
+        $lines += $rl
+    } else { $lines += 'Rezepte: noch keine hochgeladen (kommen von Spielern mit NexLoot 0.31, die ihr Berufsfenster öffnen)' }
+    $gru = ConvertTo-NexMap $script:state['gearUp'] # 1.10: Ausruestung
+    if ($gru.Count -gt 0) {
+        $gl2 = 'Ausrüstung: von ' + $gru.Count + ' Spielern in der Webapp'
+        $gua = Get-NexLong $script:state['gearUpAt']
+        if ($gua -gt 0) { $gl2 += ' (zuletzt hochgeladen ' + (Format-NexDate $gua 'dd.MM. HH:mm') + ')' }
+        $lines += $gl2
+    } else { $lines += 'Ausrüstung: noch keine hochgeladen (kommt von Spielern mit NexLoot 0.35)' }
     if ($null -ne $script:mail -and $script:mail.on) {
         $bl = 'Sicherung per Mail: an ' + $script:mail.to + ', jeden Abend ab ' + $script:mail.hour + ' Uhr'
         $ba = Get-NexLong $script:state['backupAt']

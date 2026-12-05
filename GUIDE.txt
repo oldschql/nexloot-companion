@@ -1,5 +1,5 @@
-NEXLOOT COMPANION APP + WEBAPP – SETUP GUIDE (Companion app 1.8.2)
-==================================================================
+NEXLOOT COMPANION APP + WEBAPP – SETUP GUIDE (Companion app 1.13.0)
+===================================================================
 
 Note: the companion app and its Discord posts are in German. This guide quotes the German
 labels you will see, with the English meaning in brackets. The website is in English and German.
@@ -7,20 +7,22 @@ labels you will see, with the English meaning in brackets. The website is in Eng
 
 What is what?
 -------------
-* NexLoot add-on (0.26.0 or newer, 0.29.0 for the guild overview, 0.30.0 for raid setups in game):
-  every player needs it. It works fine without anything below.
-* Database (Supabase, free): stores your guild's state (coins, history, sessions, permissions,
-  guild roster, raid setups) and takes 10 % off all coins every Wednesday at 05:30 (Central
-  European Time).
-* Website (Netlify, free): shows everyone the current state – leaderboard, history with filters,
-  sessions with answers and rolls, statistics, guild, raids and rules. English and German, works on
-  phones. Coins, loot and history are not changed there, only in the game. Players who log in with
-  Discord see their character on the start page; officers plan raid setups there (step 8). Connected
-  to Raid-Helper, the website shows the sign-ups and lets Raid-Helper post the setup (step 10).
+* NexLoot add-on (0.50.0 recommended, 0.26.0 at least): every player needs it. It works fine without
+  anything below. From 0.50 NexLoot is a loot council: everyone answers BiS, Upgrade, Off-spec,
+  Transmog or Pass, the council votes and the master looter assigns. Every player also has a priority
+  list of up to 10 items (step 14). There are no Nex-Coins from 0.50 on.
+* Database (Supabase, free): stores your guild's state (history, sessions, permissions, priority lists,
+  guild roster, recipes, gear, raid setups).
+* Website (Netlify, free): shows everyone the current state – loot overview with attendance, priority
+  lists, history with filters, sessions with every answer, statistics, guild, professions, raids and
+  rules. English and German, works on phones. Loot and history are not changed there, only in the
+  game; your own priority list is. Players who log in with Discord see their character on the start
+  page; officers plan raid setups there (step 8). Connected to Raid-Helper, the website shows the
+  sign-ups and lets Raid-Helper post the setup (step 10).
 * Companion app (Windows): a small program in the system tray, only for officers / the loot master.
   It uploads the state from WoW to the database and brings newer data back into the game, including
-  the published raid setups. Optional: posts every raid, the weekly decay, level milestones and the
-  raid setups to Discord, and emails a backup every evening.
+  the published raid setups and the priority lists from the website. Optional: posts every raid,
+  level milestones and the raid setups to Discord, and emails a backup every evening.
 
 Every guild sets up its own system: its own database, its own website, its own password.
 There is no shared server. Nobody but you can reach your data.
@@ -28,7 +30,9 @@ There is no shared server. Nobody but you can reach your data.
 Done once by the guild leader: steps 1 and 2 (about 15 minutes).
 Every officer / loot master: step 3 (about 3 minutes).
 Optional: Discord (step 4), email backup (step 6), Discord login and raid setups (steps 8 and 9),
-Raid-Helper (step 10).
+Raid-Helper (step 10). Professions, gear, must-have buffs, loot council and priority lists (steps 11
+to 14) work as soon as step 1 is done completely.
+Already set up with an older kit (e.g. 1.8.2)? Then the update at the end of step 14 is all you need.
 
 
 1. SET UP THE DATABASE (Supabase)
@@ -43,10 +47,13 @@ Raid-Helper (step 10).
      (long, no single quote '). Only officers get it.
 3. In Supabase, open "SQL Editor" on the left, paste the whole file and press "Run".
    You should see "Success. No rows returned" (lines saying "NOTICE" are normal).
-   If you get an error about "pg_cron": on the left go to "Integrations" -> "Cron" -> "Enable"
-   (or "Database" -> "Extensions" -> turn on "pg_cron") and run the file again.
-4. Run nexloot_gilde.sql (guild overview) and nexloot_konten.sql (Discord login, raid setups) the
-   same way, one after the other. Nothing to change in these two.
+4. Run the other files the same way, one after the other, in this order (nothing to change in them):
+   nexloot_gilde.sql (guild overview), nexloot_konten.sql (Discord login, raid setups),
+   nexloot_twinks.sql (alts), nexloot_rezepte.sql (professions), nexloot_ausruestung.sql (gear),
+   nexloot_buffs.sql (must-have buffs) and last nexloot_council.sql (loot council, priority lists).
+   At the end it says "NexLoot Loot Council eingerichtet – Coin-Verfall: kein Zeitplan vorhanden"
+   (loot council set up – coin decay: no schedule) or "… aus" (off).
+   nexloot_raidhelper.sql only if you connect Raid-Helper (step 10).
 5. Write down two values:
    * Project URL: click "Connect" at the top, or Project Settings -> Data API
      (looks like https://abcdefgh.supabase.co)
@@ -58,7 +65,8 @@ Changing the password: run the last lines of nexloot.sql (from "insert into publ
 again in the SQL Editor with the new password. Then enter the new password in every companion app.
 
 All .sql files can be run again safely. When the files are updated, just run the new ones again –
-coins, history, accounts and setups are kept.
+history, priority lists, accounts and setups are kept. Only nexloot.sql sets the password from its
+last lines again: enter your password there first, or leave that file out.
 
 
 2. PUT THE WEBSITE ONLINE (Netlify)
@@ -85,7 +93,8 @@ config.js onto your site at Netlify again ("Deploys" -> drop the folder).
 
 3. COMPANION APP (every officer / loot master)
 ----------------------------------------------
-Before you start: NexLoot 0.26.0 or newer installed, and logged in once with your character.
+Before you start: NexLoot installed (0.50.0 for the loot council and priority lists), and logged in once
+with your character.
 Windows 10 or 11. Nothing to install: the app uses the Windows PowerShell built into Windows.
 
 1. Before unzipping: right-click the ZIP file -> Properties -> tick "Unblock" at the bottom -> OK.
@@ -98,7 +107,7 @@ Windows 10 or 11. Nothing to install: the app uses the Windows PowerShell built 
      "Supabase-Adresse" (Project URL), "Öffentlicher Schlüssel" (public key),
      "Gilde (Kennung)" (guild ID), "Schreib-Passwort" (write password).
    * "Dein Charaktername" (your character name, shown on the website as "changed by").
-   * WoW: found automatically (e.g. "_classic_ - Konto 12345678#1"). If not, click
+   * WoW: found automatically (e.g. "_forever_ - Konto 12345678#1"). If not, click
      "WoW-Ordner selbst wählen …" (choose WoW folder) and pick the folder that contains WTF and
      Interface.
    * "Webapp-Adresse" (website address, optional): the menu can then open the website.
@@ -121,10 +130,9 @@ old ones (your settings are kept) and double-click "NexLoot Companion.bat".
 
 4. DISCORD (optional, no bot needed)
 ------------------------------------
-After every raid the companion app posts a summary to a Discord channel: who got which item (with
-choice and coins, the item name links to Wowhead), the raid points (bench included) and below that
-the coins of all players, sorted and numbered (the change in this raid in brackets). If it gets too
-long for Discord, the coins go into a second message. All you need is a webhook. Raid setups and
+After every raid the companion app posts a summary to a Discord channel: who got which item, with
+the choice and the decision (e.g. "BiS · Council 3:1"), the item name links to Wowhead. All you need
+is a webhook. Raid setups and
 level milestones can go there too (steps 7 and 9).
 
 1. In Discord: right-click the channel -> "Edit Channel" -> "Integrations" -> "Webhooks"
@@ -140,32 +148,29 @@ level milestones can go there too (steps 7 and 9).
    Raids from before you entered the webhook are not posted.
 4. Send again: right-click the N -> "Letzten Raid nach Discord senden" (send last raid to Discord).
 5. If a raid that was already posted is reopened and changed, the app does not post a second full
-   summary, only a correction: what was taken back (struck through), what was added and the new
-   coins of the players affected. Without a change, nothing is posted.
-6. Weekly decay: on Wednesdays after the decay in the database (05:30), the app posts
-   "📉 Wöchentlicher Verfall −10 %" (weekly decay) with all players and their new Nex-Coins. It is
-   posted exactly ONCE, even if several officers run the app with a webhook. If no PC was on that
-   Wednesday, the first app that starts within 2 days posts it.
+   summary, only a correction: what was taken back (struck through) and what was added. Without a
+   change, nothing is posted.
 
 The webhook address is like a password: anyone who has it can write to the channel. The app stores
 it encrypted; it is never in the log or in the connection code. If it leaks anyway: delete the
 webhook in Discord and create a new one.
 
 
-5. COIN DECAY
--------------
-The database does the weekly decay itself (set up by nexloot.sql in step 1): every Wednesday at
-05:30 Central European Time, 10 % off all coins. The add-on no longer takes anything off by itself.
-The companion apps bring the new state into the game like any other change.
-* Check that the schedule runs (SQL Editor):  select jobname, schedule, active from cron.job;
-* If the Supabase project was paused (see "How the sync works"), the database makes up a missed
-  decay as soon as it runs again.
+5. COIN DECAY (add-on up to 0.41.2 only)
+----------------------------------------
+From NexLoot 0.50 (loot council) there are no Nex-Coins and no decay. nexloot.sql doesn't set up a
+schedule, and nexloot_council.sql turns an old one off.
+Guilds that still play with Nex-Coins (add-on up to 0.41.2): run
+"1 Supabase/alt - nur fuer Coins/nexloot_verfall.sql" (old - coins only) in the SQL Editor. The database
+then takes 10 % off all coins every Wednesday at 05:30 (Central European Time). If you get an error about
+"pg_cron": on the left go to "Integrations" -> "Cron" -> "Enable" and run the file again. Do NOT run
+this file with the loot council.
 
 
 6. EMAIL BACKUP (optional)
 --------------------------
 Every evening the app emails a backup of the database as "NexLoot-Sicherung-<date>.sql": first
-CREATE TABLE, then the complete state (coins, history, sessions with answers and rolls,
+CREATE TABLE, then the complete state (history, sessions with every answer, priority lists,
 permissions, item names ...). That is enough to restore everything. One officer setting this up
 is enough (ideally the guild leader).
 
@@ -189,7 +194,7 @@ senden". Other mail providers work too (enter their server and port, encrypted w
 usually port 587).
 
 Restoring (emergencies only, e.g. if the Supabase project is gone):
-1. New project: run nexloot.sql, nexloot_gilde.sql and nexloot_konten.sql first (as in step 1).
+1. New project: run all files from "1 Supabase" as in step 1 (not the folder "alt - nur fuer Coins").
 2. Supabase -> "SQL Editor" -> paste the whole .sql file from the mail -> "Run".
    It replaces the guild's state with the backup.
 3. New project = new address and key: update config.js of the website and the settings of the
@@ -202,7 +207,8 @@ Restoring (emergencies only, e.g. if the Supabase project is gone):
 The website has a guild tab ("Guild"): every member with level, class, rank and when they were last
 online, plus role (tank / healer / damage), talent points and professions from everyone with
 NexLoot 0.29. At the top: raid planning at level 60 (how many tanks, healers and damage dealers,
-which classes). Below that: the level milestones (25, 40, 60, including the guild's first level 60).
+which classes). Below that: the level milestones (40 for dual spec, 45 and 60 for legacy points,
+including the guild's first level 60).
 
 Where does the data come from? The add-on of every officer keeps the guild roster (the game knows it).
 The companion app uploads it whenever WoW saves (logout or /reload). Members don't have to do anything.
@@ -212,7 +218,7 @@ Role, talents and professions come from every player's add-on. Each player sets 
 Setup: nexloot_gilde.sql already ran in step 1. Officers need companion app 1.7.0 or newer and
 add-on 0.29.0, everyone else add-on 0.29.0.
 
-Milestones on Discord: when someone passes level 25, 40 or 60, the app posts it to your channel (in
+Milestones on Discord: when someone passes level 40, 45 or 60, the app posts it to your channel (in
 German, e.g. "🏆 … ist Level 60 – der erste 60er der Gilde!" = the guild's first level 60). It is on as
 soon as a webhook is entered: settings -> "Gilden-Meilensteine posten" (post guild milestones). For a
 separate channel, enter a second webhook under "Webhook Meilensteine"; empty means the same channel as
@@ -337,8 +343,8 @@ How a setup gets into the game:
 
 Setup:
 1. nexloot_konten.sql already ran in step 1.
-2. Every officer: companion app 1.8.2 and add-on 0.30.0. All players: add-on 0.30.0. Older versions
-   simply ignore the setups.
+2. Every officer: companion app 1.13.0. All players: add-on 0.50.0 (raid setups exist from 0.30.0).
+   Older versions simply ignore the setups.
 3. Discord (optional): right-click the N -> "Einstellungen …" (settings):
    * "Raid-Setups posten" (post raid setups) is already ticked. If nothing else is entered, the
      setups go to the same channel as the raid summary (webhook from step 4).
@@ -423,36 +429,281 @@ If Raid-Helper has no composition for an event yet, you get a notice. Open the e
 Raid-Helper once, then send again.
 
 
+11. PROFESSIONS AND RECIPES (add-on 0.31-0.36, companion app 1.9.0)
+--------------------------------------------------------------------
+What it does:
+* In game, NexLoot remembers which recipes someone knows: just open every profession window once
+  (Enchanting, Tailoring, Alchemy, Cooking and so on; for Mining the smelting window). New recipes are
+  added the next time you open it. If categories are collapsed or "have materials" is ticked, NexLoot
+  doesn't see everything and says so once in chat – then expand everything and open the window again.
+* /nex -> "Professions" (from 0.32): the search at the top shows everything NexLoot knows while you
+  type; it asks the guild after a short pause. Without a search you see all professions; a click (or
+  the selection at the top, or /nex professions enchanting) shows every recipe of that profession in the
+  guild and who can make it. Enchantments are sorted by slot. In color = online now, gray = offline,
+  "online only" hides the others. "Whisper" asks whom if several are online. The mouse wheel scrolls,
+  hovering a recipe shows everyone who can make it, Shift-click puts its link into chat.
+  From 0.33: recipe names in their quality color. More than three crafters: "+2 more"; a click on the
+  recipe shows all of them.
+  From 0.34: alts on the same WoW account count as online as soon as one of them is online
+  ("Anna Smith 152 (Liora)"; "Whisper" reaches the character who is online). Don't want that:
+  /nex twinks off.
+  From 0.36: an icon in front of every recipe. "Sort" above the list: quality (best first, with
+  headings), name (A-Z) or online first. A click on one of the colored boxes (Epic, Rare, Uncommon,
+  Common) hides that quality, another click shows it again. Both are remembered, even after /reload.
+* From 0.32 everyone keeps the recipe lists that are sent around the guild (before: officers only).
+  Picking a profession asks for its lists: players who are online send their own, an officer sends the
+  stored lists of the others. The search works the same way. Officers send nothing during a loot session.
+* Officers (right "Admin") collect everyone's recipes. If an officer is missing a list, their add-on asks
+  for it by itself. Recipes of alts on the same account come along at login.
+* An officer's companion app uploads them. The website shows them in the "Professions" tab: search while
+  typing, every profession expandable (recipe -> who can make it, online first), "online only". In the
+  "Guild" tab every profession with recipes is underlined: click it to see all recipes of that player.
+* Website: alts of players who linked their characters with Discord ("My character") are online as soon
+  as one of them is online – shown as "as <name>" (needs nexloot_twinks.sql).
+* The website only knows who is online from the guild roster the companion app uploads – and WoW only
+  writes it when an officer does /reload or logs out. If that is older than 15 minutes, the website shows
+  "40 min ago" (yellow) instead of "offline" and says at the top how old the data is.
+* After a session ends, NexLoot asks officers whose PC runs the companion app "Jetzt hochladen?" (upload
+  now?). One click reloads the UI, and the app brings the session to the website and Discord right away
+  (otherwise at logout). Without asking: /nex upload.
+
+Setup:
+1. nexloot_rezepte.sql and nexloot_twinks.sql already ran in step 1 (updating from an older kit: run both
+   now in the SQL Editor).
+2. All players: add-on 0.50.0, and open every profession window once. Older versions don't break
+   anything; their recipes are just missing.
+3. Check: a player opens a profession window, then an officer with the app does /reload. The app's log
+   (right-click the N -> "Protokoll öffnen") says "Rezepte hochgeladen (… Rezeptlisten …)" (recipes
+   uploaded), and the website's "Professions" tab fills up.
+Alts online together needs nexloot_twinks.sql. Without it everything else works, just without alts. The
+website then shows which characters belong together (character names only, no Discord names).
+
+Good to know:
+* Recipe names reach the website in the officer's game language. The website searches in every language
+  it has. In game, everyone searches in the language of the other players.
+* Players who drop a profession leave its search as soon as an officer sees them online again. Players
+  who leave the guild are no longer on the website (in game after 90 days).
+
+
+12. GEAR IN THE GUILD TAB AND THE RAID PLANNER (add-on 0.35, companion app 1.10.0)
+---------------------------------------------------------------------------------
+What it does:
+* The add-on reads every player's equipped gear: items with item level, quality and enchantment. When
+  something changes (another item, a new enchant), the list goes to the officers. In game everyone checks
+  their own with /nex gear (average item level and which slots have no enchant yet).
+* Officers (right "Admin") collect the lists. If an officer is missing one or it differs, their add-on
+  asks by itself. Gear of alts on the same account comes along at login.
+* An officer's companion app uploads it. The website shows it:
+  - "Guild" tab: "Gear ▾" below the name (yellow number = slots without an enchant). Expanded: every slot
+    with item level, the item in its quality color (links to Wowhead) and the enchant. If one is missing
+    it says "not enchanted" and who in the guild can do it (from the recipes, online players in bold).
+  - Raid planner ("Raids" tab): average item level and the yellow number on every card; above the groups
+    the raid's average, who still needs enchants and for how many players the gear is known. Click a
+    player to see their gear (while editing: click the number, the name still selects). Faded numbers:
+    the data is more than two weeks old.
+* "Not enchanted" only appears where WoW Forever allows enchanting: head, neck, cloak, chest, bracers,
+  gloves, legs, boots, weapon, shield or off-hand (head and legs in game from add-on 0.38.1).
+* Anyone who opens the website can see it (like the roster) – in game everyone can inspect gear anyway.
+* From add-on 0.37 also in game, for everyone: /nex -> "Members" (or /nex members), click a name. Every
+  add-on keeps the roles, professions and gear it sees in the guild; what's missing (e.g. from players
+  who are offline) an officer who is online sends – only what differs. Nothing to set up.
+
+Setup:
+1. nexloot_ausruestung.sql already ran in step 1 (updating from an older kit: run it now in the SQL
+   Editor).
+2. All players: add-on 0.50.0. Older versions from 0.35 don't break anything; their gear is just missing.
+3. Check: a player logs in (or equips another item), then an officer with the app does /reload. The app's
+   log says "Ausrüstung hochgeladen (… Spieler …)" (gear uploaded), and the website's "Guild" tab shows
+   "Gear ▾" below the name.
+
+Good to know:
+* Item and enchant names reach the website in the officer's game language, the enchants as written in
+  the item's tooltip.
+* Players who leave the guild are no longer on the website.
+
+
+13. MUST-HAVE BUFFS, ASSIGNMENTS (website 0.39, add-on 0.39, companion app 1.11.0)
+--------------------------------------------------------------------------------
+What it does:
+* The guild decides once which buffs and debuffs belong in every raid (e.g. Arcane Intellect, Leader of
+  the Pack, Curse of the Elements). In the raid planner ("Raids" tab) they appear in the "In the raid"
+  overview below the groups: marked with ★, red = missing, and in its header "Must-haves 13/15 · missing:
+  …". Drag a warlock into a group and Curse of the Elements is there, a feral druid brings Leader of the
+  Pack. For some, the spec or talents count (Leader of the Pack / Moonkin Aura: Feral or Balance 21+,
+  Trueshot Aura: Marksmanship 21+, Mana Tide: Restoration 16+ ...; in WoW Forever every paladin or priest
+  has Blessing of Kings, Divine Spirit and Fear Ward). Hover to see who can do it and who in the groups can.
+* The "In the raid" overview shows all buffs and debuffs with icon and name, sorted by kind (class buffs,
+  blessings, auras, totems, curses, armor ...). Gray = missing in the whole raid. On the right: who has it.
+  What only works for one's own group in WoW Forever (Mana Tide Totem) is also shown small at each group.
+  It can be collapsed (the header with the counts stays); the browser remembers that.
+* Assigning (officers, while editing): click a line of the "In the raid" overview, then pick who in the
+  groups can do it (several are fine). You can assign what one player covers for the whole raid: all
+  debuffs (warlock X -> Recklessness, warlock Y -> Elements, warrior -> Sunder Armor), the raid-wide
+  totems (shaman A -> Windfury, shaman B -> Strength of Earth), Battle Shout and the blessings. For
+  Soulstone, Innervate, Power Infusion and Fear Ward also "on" whom (e.g. Soulstone on a healer, Fear Ward
+  on the main tank). Raid-wide buffs like Arcane Intellect or Leader of the Pack aren't assigned; the
+  overview only shows whether they are there. Assignments are saved with the setup.
+* Players who are assigned see their task: on the website at the top of the setup ("Your task: …") and on
+  the start page under "Next raid", in game on the "Raid setup" page next to "You:". If it changes, the
+  add-on says so in chat.
+* In game (from add-on 0.41.2): above the groups the line "In the raid" with "Must-haves 14/15" and what
+  is missing (red). The "Buffs & Debuffs" button shows the whole overview, must-haves with a star.
+  "Announce tasks" (raid leader / assistant in a raid, also /nex setup announce) posts all assignments to
+  raid chat.
+
+Setup:
+1. nexloot_buffs.sql already ran in step 1 (updating from an older kit: run it now in the SQL Editor).
+2. Website -> "Raids" -> "Edit" a setup -> in "In the raid" at the top "Set must-haves …": tick what
+   belongs in every raid -> "Save for the guild" (applies to all setups). Until then a default list applies.
+3. All players: add-on 0.50.0. Older versions don't break anything; they just see no must-haves and tasks.
+4. Setups that were published before the update: open them once and publish them again – only then do
+   must-haves and assignments reach the game (after an officer with the app does /reload).
+
+Good to know:
+* Without nexloot_buffs.sql everything works, only "Save for the guild" doesn't (the website says so).
+* Whether someone can do something depends on class, spec and talents, as for the spec icon in the raid
+  planner (a spec set by hand wins). Without a known spec, talent buffs don't count.
+* Talent buffs (Vindication, Leader of the Pack / Moonkin Aura, Trueshot Aura, Power Infusion,
+  Inspiration, Ancestral Healing, Mana Tide, Insect Swarm): from add-on 0.39
+  every player reports with their talent points whether they really have them. Then only those count.
+  Players assigned something they don't have talented show a ⚠ in the raid planner. In game the raid leader
+  gets a chat note as soon as that player is in the raid, and the player sees it in red next to "You:".
+* Only players in a group can be assigned. Players taken out of the groups lose their assignment on save.
+* The list follows WoW Forever: what works the same is one entry (Leader of the Pack / Moonkin Aura,
+  Faerie Fire / Curse of Recklessness, Sunder Armor / Expose Armor). What only helps the caster in Forever
+  or was removed is missing.
+
+
+14. LOOT COUNCIL AND PRIORITY LISTS (add-on 0.50, companion app 1.13.0, website 0.50)
+------------------------------------------------------------------------------------
+From 0.50 NexLoot hands out loot without Nex-Coins: a loot council votes, the master looter assigns.
+On top of that, every player has a priority list of up to 10 items.
+
+How it works in a raid:
+* Everyone answers BiS, Upgrade, Off-spec, Transmog or Pass for every item, with a short note if they like.
+* For every player who wants the item, the council sees the answer, the note, the spot on their priority
+  list (P1 to P10), how many items they got in the last 4 weeks and how often they attended. Then it
+  votes (the "Vote" button next to the player).
+* Below the name there are hints for the council, for everyone who didn't pass: "already 1 item tonight"
+  (orange; the item itself and disenchanting don't count), "new for 5 days" (blue; the first 4 weeks after
+  joining) and "no prio list" (gray). If the line is too long, hover the player to see everything.
+* The master looter assigns to the majority with one click ("Assign to <name>"). On a tie or without
+  votes, they decide themselves. Raid chat then says e.g. "[NexLoot] Item -> Name (BiS, Council 3:1)",
+  and so do the history, the website and the Discord summary.
+* Who is on the council: in game, gear icon -> Permissions -> "Loot council" (the guild master always is).
+  Only officers see who voted how: in game and on the website under "Sessions" (expand the answers).
+
+Priority lists:
+* Up to 10 items, the most wanted on top. In game: /nex prio, then Shift-click items (e.g. from AtlasLoot)
+  or enter an item number. On the website: the "Priority list" tab – logged in with Discord and with your
+  character linked (step 8). Officers can change any list there.
+* Everyone sees every list ("Who wants what?"). Items someone got through NexLoot or is wearing show up as
+  "has it" automatically. Otherwise there is the "I have it" button.
+* In game every item tooltip shows who has it on their list, e.g. "NexLoot: Prio in raid: Lyria (P1),
+  Tessa (P3) (+1 not here)". In a raid or group only the players who are there, otherwise everyone in the
+  guild. Players who already have it are left out. More than 8 names: "+N more".
+* The most recently changed version counts. In game the lists sync through the guild. Between game and
+  website the officers' companion apps carry them: changes from the game go up at an officer's /reload or
+  logout, changes from the website reach the game at the next /reload.
+* Raid planner (website, "Raids" tab): "Show item" on every setup. Then every player shows their spot
+  (P1, P2 …) or "has it", everyone else is faded. Above: who in the setup still needs it, who has it and
+  who has it on their list but isn't planned in.
+* Raid planner, "In the raid" overview below the groups: the "Utility" section counts how many in the
+  groups can interrupt, dispel magic, remove curses, cure poison and disease, purge and use Tranquilizing
+  Shot (×-number; gray = nobody). Hover a line to see who. Priests only count for interrupts as Shadow
+  (Silence), druids only as Feral (Feral Charge); warlocks with a Felhunter don't count, Tranquilizing Shot
+  counts every hunter (not everyone has the book).
+
+The Nex-Coins rest: all balances up to the switch stay saved, only the decay is off. Instead of the
+leaderboard the website shows the loot overview: items and attendance for the last 4 weeks, 3, 6 or 12
+months or all time (pick at the top, the browser remembers it), plus the last raid with its result. The
+history only shows loot. The old coin entries are under "Coins only (old)".
+
+How attendance counts ("Attended", in game and on the website):
+* Raid nights count. A night lasts until 6 am. Several sessions on one night (e.g. Molten Core and Onyxia)
+  count once.
+* Attended means: in the raid group at least once that night while a NexLoot session was running. Players
+  who come later or leave earlier count too.
+* The bench counts as attended: players on the bench of that night's raid setup (website, "Raids" tab). The
+  master looter records it when ending the session (they need the setup in game, so as always through an
+  officer's companion app). Older nights with "coins for the bench" count the same.
+* Percent = nights attended / raid nights in the period. New members count from the day they joined:
+  nights before that don't count for them (unless they were there after all). NexLoot notices the join as
+  soon as an officer with add-on 0.50 is online or logs in the next time. Members from before 0.50 count as
+  before. The website then shows a * next to the number (e.g. "2/3*"); the tooltip and the player page
+  give the date. Alts count per character.
+* In the council window in game it is always the last 4 weeks. The tooltip on the player also shows how
+  many of those nights were on the bench and from when it counts.
+* Changing it afterwards (guild master, officers): in game Database -> "Player" tab -> right-click the name
+  -> "Change attendance …". For every raid night of the last 4 weeks: "attended", "bench" or "absent"
+  (counts as 0), e.g. if someone was on the bench but couldn't make it, or was gone after 10 minutes.
+  "As recorded" takes the change back. It applies to everyone right away and reaches the website through
+  the companion app. Everyone else can see it there with a right-click "View attendance …".
+* Reroll to an alt: right-click the old character -> "Transfer to new character …" and pick the new one
+  (alts are at the top). From then on loot and attendance of the old character count for the new one –
+  also in the council and on the website – and the new one doesn't count as a new member. The old one
+  disappears from the lists; its entries stay in the history under its name. Undo: right-click the new
+  one -> "Undo transfer from …". The priority list is not transferred (another class, other items).
+* Test runs (e.g. a practice raid before the first real one) count as raid nights too. Don't want that:
+  within 24 hours, in game gear icon -> "Delete data (wipe)" -> tick "Sessions" (and "History" if items
+  were handed out), period "Reset 1 day (last 24 hrs)". That needs the wipe password.
+
+Setup (new install): nexloot_council.sql already ran in step 1. Then choose the council in game:
+gear icon -> Permissions -> tick "Loot council" for those players.
+
+Updating from an older kit (e.g. 1.8.2) – in this order:
+1. In Supabase -> "SQL Editor" run one after the other: nexloot_gilde.sql, nexloot_konten.sql,
+   nexloot_twinks.sql, nexloot_rezepte.sql, nexloot_ausruestung.sql, nexloot_buffs.sql and last
+   nexloot_council.sql. Not nexloot.sql (it sets the password from its last lines again). With
+   Raid-Helper also the new nexloot_raidhelper.sql. At the end it says "NexLoot Loot Council
+   eingerichtet – Coin-Verfall: aus". Run it before the next Wednesday 05:30, or the database takes
+   another 10 % off.
+2. Website: upload the new index.html (as in step 2, "New version of the website").
+3. Every officer: companion app 1.13.0 (as in step 3, "Update"). Only then log in with add-on 0.50 –
+   otherwise the old app still posts the coin list to Discord, and the priority lists stay in the game.
+4. All players: add-on 0.50.0. Officers who update by hand: delete WebData.lua in the new "NexLoot"
+   folder before copying. Players with an older add-on can still answer, but see no council and no
+   priority lists.
+5. Choose the council: in game gear icon -> Permissions -> tick "Loot council" for those players.
+6. Check: create a list under "Priority list" on the website, an officer with the app does /reload – in
+   game /nex prio shows the list. The other way round: change it in game, /reload at the officer, reload
+   the website.
+
+Try it without a raid: /nex test – test players state their need, two of them are the council. Nothing
+is saved and nothing is sent to the group. End: /nex clear.
+
+Back to coins (if you want): the last version with coins is add-on 0.41.2; its decay is turned back on by
+"1 Supabase/alt - nur fuer Coins/nexloot_verfall.sql". The coin balances are still there.
+
+
 HOW THE SYNC WORKS
 ------------------
 * WoW saves the NexLoot data when you log out and on /reload. A few seconds later the companion
   app uploads the new state.
-* If the database has newer data (e.g. another officer led a raid while you were offline, or the
-  Wednesday decay), the app writes it into the NexLoot folder (file WebData.lua). At your next
-  login or /reload the add-on takes it over and shares it with everyone through the guild. Raid
-  setups get into the game the same way.
+* If the database has newer data (e.g. another officer led a raid while you were offline), the app
+  writes it into the NexLoot folder (file WebData.lua). At your next login or /reload the add-on
+  takes it over and shares it with everyone through the guild. Raid setups and the priority lists
+  from the website get into the game the same way.
 * The add-on never takes over data from the website on top of its own changes that are not
   synced yet. Then the chat says "Webapp-Stand nicht übernommen" (website data not taken over)
   and the app syncs first.
-* If the database only has the decay as news and your game has entries of its own, the app
-  applies the decay to your game data and uploads both together. Nothing gets lost.
 * Conflict: if two officers handed out loot independently (without seeing each other in the game
   or through the app in between), the database state wins for everyone. The app tells you and
   writes a report (click the message). It lists the entries from your game that were not taken
-  over, so you can add them with /nex history add or /nex coins.
+  over, so you can add them with /nex history add.
 * If an officer's app has not been running for more than 12 hours, the add-on reminds them at login.
 * Supabase also keeps every version (the last 300). To restore one in the SQL Editor:
       select id, rev, created_at, created_by from nexloot_snapshots order by id desc;
       select nexloot_restore('MyGuild', <id>, '<write password>');
-* Free Supabase projects are paused after 7 days without use; then the decay does not run either.
-  As long as a companion app is running, that doesn't happen. A missed decay is made up as soon as
-  the project runs again. Emergency in game: /nex decay now (only takes coins off if a week is
-  really missing).
+* Free Supabase projects are paused after 7 days without use. As long as a companion app is
+  running, that doesn't happen. If it does: open the project in Supabase and click "Resume project".
 
 
 SECURITY
 --------
-* The website and the public key can only read coins, loot and history. Writing needs the write
+* The website and the public key can only read loot, history and priority lists. Changing your own
+  priority list needs the Discord login, and only officers see the loot council's votes. Writing
+  needs the write
   password. The app stores it with Windows encryption, readable only by your Windows user. The same
   goes for the Discord webhooks and the email app password.
 * Discord login (step 8): logged-in players can only link their own characters. Only officers can plan
@@ -499,7 +750,7 @@ TROUBLESHOOTING
 * "Raid setups are not set up yet" or "… the new nexloot_konten.sql is missing": run nexloot_konten.sql
   in the SQL Editor (step 1, point 4). Then reload the website.
 * The raid setup is missing in game ("No raid setup yet"): an officer with add-on 0.30 and companion
-  app 1.8.x has to /reload once after publishing (step 9). The app's status must say
+  app 1.8 or newer has to /reload once after publishing (step 9). The app's status must say
   "Raid-Setups fürs Spiel: … veröffentlicht".
 * "Invite all" reports "Not found (check the name)": check the name in the setup – it must be spelled
   exactly as in the game.
@@ -531,6 +782,16 @@ TROUBLESHOOTING
   and shows what Raid-Helper answers at each step.
 * A player has no ✔ in the editor although they signed up with Raid-Helper: their character isn't
   linked to their Discord on the website ("Admin" tab).
+* "Priority lists are not set up yet …" on the website, or the priority lists don't reach the game:
+  run nexloot_council.sql (step 1, point 4). If companion app 1.13.0 was already running before, it
+  tries again by itself after 6 hours.
+* Discord still gets the coin list after a raid: a companion app is older than 1.13.0 – update it on
+  every officer's PC (step 3, "Update").
+* Someone sees no council and no priority list in game: they have an older add-on. /nex version shows
+  everyone's version.
+* The "Professions" tab stays empty: nexloot_rezepte.sql is missing (step 1, point 4), or nobody has
+  opened a profession window yet with an officer doing /reload afterwards (step 11).
+* Must-haves: "Save for the guild" doesn't work: nexloot_buffs.sql is missing (step 1, point 4).
 * No connection to the database (error under "Status anzeigen"): check your internet. If the
   Supabase project is paused, open it in Supabase and click "Resume project".
 * The app can't write WebData.lua: your Windows user needs write access to the WoW folder (normally

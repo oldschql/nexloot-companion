@@ -1,23 +1,25 @@
-NEXLOOT COMPANION-APP + WEBAPP – ANLEITUNG (Companion-App 1.8.2)
-=================================================================
+NEXLOOT COMPANION-APP + WEBAPP – ANLEITUNG (Companion-App 1.13.0)
+==================================================================
 
 Was ist was?
 ------------
-* NexLoot-Addon (ab 0.26.0, für die Gildenübersicht 0.29.0, für Raid-Setups im Spiel 0.30.0): brauchen
-  alle Spieler. Es funktioniert auch ganz ohne die Teile hier.
-* Datenbank (Supabase, kostenlos): speichert den Stand eurer Gilde (Coins, Historie, Sessions,
-  Rechte, Gildenliste, Raid-Setups) und zieht jeden Mittwoch um 5:30 Uhr (deutsche Zeit) 10 % von
-  allen Coins ab.
-* Webseite (Netlify, kostenlos): zeigt allen den Stand – Rangliste, Historie mit Filtern, Sessions mit
-  Antworten und Würfen, Statistik, Gilde, Raids und Regeln. Deutsch und Englisch, auch am Handy.
-  Coins, Loot und Historie ändert man dort nicht, das geht nur im Spiel. Wer sich mit Discord anmeldet,
-  sieht seinen Charakter auf der Startseite; Offiziere planen dort die Raid-Setups (Schritt 8). Mit
-  Raid-Helper verbunden zeigt die Webseite die Anmeldungen und lässt Raid-Helper das Setup posten
-  (Schritt 10).
+* NexLoot-Addon (empfohlen 0.50.0, mindestens 0.26.0): brauchen alle Spieler. Es funktioniert auch
+  ganz ohne die Teile hier. Ab 0.50 ist NexLoot ein Loot Council: Jeder meldet BiS, Upgrade, Offspec,
+  Transmog oder Passen, der Council stimmt ab, der Plündermeister teilt zu. Dazu hat jeder eine
+  Prio-Liste mit bis zu 10 Items (Schritt 14). Nex-Coins gibt es ab 0.50 nicht mehr.
+* Datenbank (Supabase, kostenlos): speichert den Stand eurer Gilde (Historie, Sessions, Rechte,
+  Prio-Listen, Gildenliste, Rezepte, Ausrüstung, Raid-Setups).
+* Webseite (Netlify, kostenlos): zeigt allen den Stand – Loot-Übersicht mit Anwesenheit, Prio-Listen,
+  Historie mit Filtern, Sessions mit allen Antworten, Statistik, Gilde, Berufe, Raids und Regeln.
+  Deutsch und Englisch, auch am Handy. Loot und Historie ändert man dort nicht, das geht nur im Spiel;
+  die eigene Prio-Liste schon. Wer sich mit Discord anmeldet, sieht seinen Charakter auf der
+  Startseite; Offiziere planen dort die Raid-Setups (Schritt 8). Mit Raid-Helper verbunden zeigt die
+  Webseite die Anmeldungen und lässt Raid-Helper das Setup posten (Schritt 10).
 * Companion-App (Windows): kleines Programm unten rechts in der Taskleiste, nur für Offiziere bzw. den
   Lootmaster. Sie lädt den Stand aus WoW in die Datenbank und bringt neuere Stände zurück ins Spiel,
-  dazu die veröffentlichten Raid-Setups. Optional postet sie jeden Raid, den wöchentlichen Verfall,
-  Level-Meilensteine und die Raid-Setups in Discord und schickt jeden Abend eine Sicherung per Mail.
+  dazu die veröffentlichten Raid-Setups und die Prio-Listen aus der Webseite. Optional postet sie jeden
+  Raid, Level-Meilensteine und die Raid-Setups in Discord und schickt jeden Abend eine Sicherung per
+  Mail.
 
 Jede Gilde richtet ihr eigenes System ein: eigene Datenbank, eigene Webseite, eigenes Passwort.
 Es gibt keinen gemeinsamen Server. Niemand außer euch kommt an eure Daten.
@@ -25,7 +27,9 @@ Es gibt keinen gemeinsamen Server. Niemand außer euch kommt an eure Daten.
 Einmalig macht das der Gildenleiter: Schritt 1 und 2 (ca. 15 Minuten).
 Jeder Offizier/Lootmaster: Schritt 3 (ca. 3 Minuten).
 Freiwillig: Discord (Schritt 4), Sicherung per Mail (Schritt 6), Anmelden mit Discord und Raid-Setups
-(Schritt 8 und 9), Raid-Helper (Schritt 10).
+(Schritt 8 und 9), Raid-Helper (Schritt 10). Berufe, Ausrüstung, Must-have Buffs, Loot Council und
+Prio-Listen (Schritt 11 bis 14) laufen mit, sobald Schritt 1 komplett ausgeführt ist.
+Schon mit einem älteren Kit eingerichtet (z. B. 1.8.2)? Dann reicht das Update am Ende von Schritt 14.
 
 
 1. DATENBANK EINRICHTEN (Supabase)
@@ -40,10 +44,13 @@ Freiwillig: Discord (Schritt 4), Sicherung per Mail (Schritt 6), Anmelden mit Di
      Hochkomma '). Das bekommen nur die Offiziere.
 3. In Supabase links "SQL Editor" öffnen, den kompletten Inhalt der Datei hineinkopieren und
    "Run" drücken. Es erscheint "Success. No rows returned" (Hinweise "NOTICE" sind normal).
-   Kommt ein Fehler zu "pg_cron": links "Integrations" -> "Cron" -> "Enable" (bzw. "Database" ->
-   "Extensions" -> "pg_cron" einschalten) und die Datei noch einmal ausführen.
-4. Genauso nacheinander nexloot_gilde.sql (Gildenübersicht) und nexloot_konten.sql (Anmelden mit
-   Discord, Raid-Setups) ausführen. In diesen beiden musst du nichts ändern.
+4. Genauso nacheinander die übrigen Dateien ausführen, in dieser Reihenfolge (in ihnen musst du nichts
+   ändern):
+   nexloot_gilde.sql (Gildenübersicht), nexloot_konten.sql (Anmelden mit Discord, Raid-Setups),
+   nexloot_twinks.sql (Twinks), nexloot_rezepte.sql (Berufe), nexloot_ausruestung.sql (Ausrüstung),
+   nexloot_buffs.sql (Must-have Buffs) und zuletzt nexloot_council.sql (Loot Council, Prio-Listen).
+   Am Ende steht „NexLoot Loot Council eingerichtet – Coin-Verfall: kein Zeitplan vorhanden“ (oder „… aus“).
+   nexloot_raidhelper.sql nur, wenn ihr Raid-Helper anbindet (Schritt 10).
 5. Zwei Werte notieren:
    * Project URL: oben auf "Connect" klicken oder Project Settings -> Data API
      (sieht so aus: https://abcdefgh.supabase.co)
@@ -56,7 +63,8 @@ neuen Passwort noch einmal im SQL Editor ausführen. Danach in jeder Companion-A
 Einstellungen das neue Passwort eintragen.
 
 Alle .sql-Dateien dürfen mehrmals ausgeführt werden. Bei einem Update der Dateien einfach die neuen
-noch einmal ausführen - Coins, Historie, Konten und Setups bleiben erhalten.
+noch einmal ausführen - Historie, Prio-Listen, Konten und Setups bleiben erhalten. Nur nexloot.sql
+setzt dabei das Passwort von ganz unten neu: vorher dein Passwort eintragen oder die Datei weglassen.
 
 
 2. WEBSEITE ONLINE STELLEN (Netlify)
@@ -83,7 +91,7 @@ config.js wieder auf die Seite eurer Webseite bei Netlify ziehen ("Deploys" -> O
 
 3. COMPANION-APP (jeder Offizier / Lootmaster)
 ----------------------------------------------
-Vorher: NexLoot 0.26.0 oder neuer installiert und einmal mit dem Charakter eingeloggt.
+Vorher: NexLoot installiert (0.50.0 für Loot Council und Prio-Listen) und einmal mit dem Charakter eingeloggt.
 Windows 10 oder 11. Die App braucht keine Installation, sie nutzt das eingebaute Windows PowerShell.
 
 1. Die ZIP-Datei vor dem Entpacken: Rechtsklick -> Eigenschaften -> unten "Zulassen" anhaken
@@ -94,7 +102,7 @@ Windows 10 oder 11. Die App braucht keine Installation, sie nutzt das eingebaute
      Felder Supabase-Adresse, Schlüssel, Gilde und Passwort automatisch ausgefüllt.
      Der Gildenleiter selbst trägt die Werte aus Schritt 1 und 2 von Hand ein.
    * Dein Charaktername (erscheint in der Webapp als "geändert von").
-   * WoW: wird automatisch gefunden (z. B. "_classic_ - Konto 12345678#1").
+   * WoW: wird automatisch gefunden (z. B. "_forever_ - Konto 12345678#1").
      Sonst "WoW-Ordner selbst wählen …" und den Ordner wählen, in dem WTF und Interface liegen.
    * "Webapp-Adresse" (optional): dann öffnet das Menü die Webseite.
    * "Verbindung testen", dann "Speichern".
@@ -116,10 +124,8 @@ die alten kopieren (Einstellungen bleiben erhalten) und "NexLoot Companion.bat" 
 4. DISCORD (optional, ohne Bot)
 ------------------------------
 Die Companion-App postet nach jedem Raid eine Zusammenfassung in einen Discord-Kanal: wer welches
-Item bekommen hat (mit Wahl und Coins, der Item-Name als Link zu Wowhead), die Raid-Punkte (auch
-Ersatzbank) und darunter die Coin-Stände aller Spieler, sortiert und durchnummeriert (in Klammern
-die Änderung in diesem Raid). Wird es für Discord zu lang, kommen die Coins in eine zweite Nachricht.
-Dafür reicht ein Webhook. Raid-Setups und Level-Meilensteine kommen auf Wunsch auch dorthin
+Item bekommen hat, mit Wahl und Entscheidung (z. B. „BiS · Council 3:1“), der Item-Name als Link zu
+Wowhead. Dafür reicht ein Webhook. Raid-Setups und Level-Meilensteine kommen auf Wunsch auch dorthin
 (Schritt 7 und 9).
 
 1. In Discord: Rechtsklick auf den Kanal -> "Kanal bearbeiten" -> "Integrationen" -> "Webhooks"
@@ -136,33 +142,29 @@ Dafür reicht ein Webhook. Raid-Setups und Level-Meilensteine kommen auf Wunsch 
    eingetragen haben. Raids von vor dem Eintragen werden nicht nachgeholt.
 4. Noch einmal senden: Rechtsklick auf das N -> "Letzten Raid nach Discord senden".
 5. Wird ein schon geposteter Raid wieder geöffnet und geändert, kommt keine zweite komplette
-   Zusammenfassung, sondern nur eine Korrektur: was zurückgenommen wurde (durchgestrichen), was neu
-   dazukam und die neuen Coin-Stände der Betroffenen. Ohne Änderung wird nichts gepostet.
-6. Wöchentlicher Verfall: Mittwochs nach dem Verfall in der Datenbank (5:30 Uhr) kommt
-   „📉 Wöchentlicher Verfall −10 %“ mit allen Spielern und ihren Nex-Coins danach. Gepostet wird er
-   genau EINMAL, auch wenn mehrere Offiziere die App mit Webhook laufen haben. War mittwochs kein PC
-   an, postet die erste App, die innerhalb von 2 Tagen startet.
+   Zusammenfassung, sondern nur eine Korrektur: was zurückgenommen wurde (durchgestrichen) und was
+   neu dazukam. Ohne Änderung wird nichts gepostet.
 
 Die Webhook-Adresse ist wie ein Passwort: Wer sie hat, kann in den Kanal schreiben. Die App
 speichert sie verschlüsselt, sie steht nicht im Protokoll und nicht im Verbindungscode. Falls sie
 doch in falsche Hände gerät: in Discord den Webhook löschen und einen neuen anlegen.
 
 
-5. COIN-VERFALL
----------------
-Den wöchentlichen Verfall macht die Datenbank selbst (eingerichtet mit nexloot.sql aus Schritt 1):
-jeden Mittwoch um 5:30 Uhr deutscher Zeit 10 % von allen Coins. Das Addon zieht nichts mehr selbst
-ab. Die Companion-Apps bringen den neuen Stand wie jeden anderen ins Spiel.
-* Prüfen, ob der Zeitplan läuft (SQL Editor):  select jobname, schedule, active from cron.job;
-* War das Supabase-Projekt pausiert (siehe "So läuft der Abgleich"), holt die Datenbank einen
-  verpassten Verfall nach, sobald es wieder läuft.
+5. COIN-VERFALL (nur bis Addon 0.41.2)
+--------------------------------------
+Ab NexLoot 0.50 (Loot Council) gibt es keine Nex-Coins und keinen Verfall mehr. nexloot.sql legt keinen
+Zeitplan an, und nexloot_council.sql schaltet einen alten ab.
+Wer noch mit Nex-Coins spielt (Addon bis 0.41.2): "1 Supabase\alt - nur fuer Coins\nexloot_verfall.sql"
+im SQL Editor ausführen. Dann zieht die Datenbank jeden Mittwoch um 5:30 Uhr (deutsche Zeit) 10 % von
+allen Coins ab. Kommt ein Fehler zu "pg_cron": links "Integrations" -> "Cron" -> "Enable" und die
+Datei noch einmal ausführen. Mit dem Loot Council diese Datei NICHT ausführen.
 
 
 6. SICHERUNG PER MAIL (optional)
 --------------------------------
 Jeden Abend schickt die App eine Sicherung der Datenbank als Datei „NexLoot-Sicherung-<Datum>.sql“
-per Mail: oben CREATE TABLE, darunter der komplette Stand (Coins, Historie, Sessions mit Antworten
-und Würfen, Rechte, Item-Namen ...). Das reicht, um alles wiederherzustellen. Es genügt, wenn EIN
+per Mail: oben CREATE TABLE, darunter der komplette Stand (Historie, Sessions mit allen Antworten,
+Prio-Listen, Rechte, Item-Namen ...). Das reicht, um alles wiederherzustellen. Es genügt, wenn EIN
 Offizier das einrichtet (am besten der Gildenleiter).
 
 Einrichten (mit einem Gmail-Konto als Absender, ca. 3 Minuten):
@@ -185,8 +187,8 @@ jetzt per Mail senden“. Andere Mailanbieter gehen auch (Mailserver und Port de
 eintragen, verschlüsselte Verbindung mit STARTTLS, meist Port 587).
 
 Zurückspielen (nur im Notfall, z. B. wenn das Supabase-Projekt weg ist):
-1. Neues Projekt: zuerst nexloot.sql, nexloot_gilde.sql und nexloot_konten.sql ausführen (wie in
-   Schritt 1).
+1. Neues Projekt: alle Dateien aus „1 Supabase“ ausführen wie in Schritt 1 (ohne den Ordner
+   „alt - nur fuer Coins“).
 2. Supabase -> „SQL Editor“ -> den kompletten Inhalt der .sql-Datei aus der Mail einfügen -> „Run“.
    Die Datei ersetzt den Stand der Gilde durch den gesicherten.
 3. Neues Projekt = neue Adresse und neuer Schlüssel: config.js der Webseite und die Einstellungen
@@ -199,7 +201,8 @@ Zurückspielen (nur im Notfall, z. B. wenn das Supabase-Projekt weg ist):
 Die Webseite hat den Reiter „Gilde“: alle Mitglieder mit Level, Klasse, Rang und wann sie zuletzt
 online waren, dazu Rolle (Tank, Heiler, Schaden), Talentpunkte und Berufe von allen mit NexLoot 0.29.
 Oben steht die Raid-Planung bei Level 60 (wie viele Tanks, Heiler und Schaden, welche Klassen),
-darunter die Meilensteine (Level 25, 40, 60, mit dem ersten 60er der Gilde).
+darunter die Meilensteine (Level 40 für Dual-Spec, 45 und 60 für Legacy-Punkte, mit dem ersten
+60er der Gilde).
 
 Woher kommen die Daten? Das Addon jedes Offiziers merkt sich die Gildenliste (die kennt das Spiel).
 Die Companion-App lädt sie hoch, sobald WoW speichert (Ausloggen oder /reload). Die Mitglieder müssen
@@ -210,7 +213,7 @@ selbst ein: /nex -> Optionen -> „Meine Rolle im Raid“ (oder /nex rolle heile
 Einrichten: nexloot_gilde.sql ist schon aus Schritt 1 ausgeführt. Offiziere brauchen Companion-App
 ab 1.7.0 und Addon 0.29.0, alle anderen Addon 0.29.0.
 
-Meilensteine bei Discord: Steigt jemand über Level 25, 40 oder 60, postet die App das in den Kanal
+Meilensteine bei Discord: Steigt jemand über Level 40, 45 oder 60, postet die App das in den Kanal
 (z. B. „🏆 … ist Level 60 – der erste 60er der Gilde!“). Eingeschaltet ist das, sobald ein Webhook
 eingetragen ist: Einstellungen -> „Gilden-Meilensteine posten“. Für einen eigenen Kanal unter
 „Webhook Meilensteine“ einen zweiten Webhook eintragen; leer heißt: derselbe Kanal wie die Raids.
@@ -337,8 +340,8 @@ So kommt ein Setup ins Spiel:
 
 Einrichten:
 1. nexloot_konten.sql ist schon aus Schritt 1 ausgeführt.
-2. Jeder Offizier: Companion-App 1.8.2 und Addon 0.30.0. Alle Spieler: Addon 0.30.0. Ältere
-   Versionen ignorieren die Setups einfach.
+2. Jeder Offizier: Companion-App 1.13.0. Alle Spieler: Addon 0.50.0 (Raid-Setups gibt es ab 0.30.0).
+   Ältere Versionen ignorieren die Setups einfach.
 3. Discord (optional): Rechtsklick auf das N -> „Einstellungen …“:
    * „Raid-Setups posten“ ist schon angehakt. Ist sonst nichts eingetragen, kommen die Setups in
      denselben Kanal wie die Raid-Zusammenfassung (Webhook aus Schritt 4).
@@ -424,38 +427,298 @@ Hat Raid-Helper für ein Event noch keine Komposition, kommt ein Hinweis. Dann b
 Comp-Tool des Events öffnen und noch einmal senden.
 
 
+11. BERUFE UND REZEPTE (Addon 0.31-0.36, Companion-App 1.9.0)
+----------------------------------------------------------------
+Was es macht:
+* Im Spiel merkt sich NexLoot, welche Rezepte jemand kann: einfach jedes Berufsfenster einmal öffnen
+  (Verzauberkunst, Schneiderei, Alchemie, Kochkunst usw.; bei Bergbau das Verhütten). Neue Rezepte kommen
+  beim nächsten Öffnen dazu. Sind Kategorien zugeklappt oder ist „nur herstellbare“ angehakt, sieht
+  NexLoot nicht alles und sagt das einmal im Chat - dann alles aufklappen und das Fenster neu öffnen.
+* /nex -> „Berufe“ (ab 0.32): Oben die Suche - schon beim Tippen erscheint alles, was NexLoot kennt; die Gilde
+  fragt es erst nach einer kurzen Tipp-Pause. Ohne Suche steht dort die Übersicht aller Berufe; ein Klick (oder
+  die Auswahl oben, oder /nex berufe verzauberkunst) zeigt alle Rezepte dieses Berufs in der Gilde, hinter
+  jedem Rezept, wer es kann. Verzauberungen sind nach Teil sortiert. Farbig = gerade online, grau = offline,
+  „nur online“ blendet die anderen aus. „Anflüstern“ fragt nach, wen, wenn mehrere online sind. Mausrad
+  blättert, Maus über ein Rezept zeigt alle, die es können, Shift-Klick setzt den Link in den Chat.
+  Ab 0.33: Rezeptnamen in ihrer Seltenheit (Items in Item-Farbe, Verzauberungen in der Farbe ihrer Formel,
+  vom Lehrer weiß). Mehr als drei Hersteller: „+2 weitere“; ein Klick auf das Rezept zeigt alle.
+  Ab 0.34: Twinks auf demselben WoW-Account gelten als online, sobald einer von ihnen online ist
+  („Anna Smith 152 (Liora)“, „Anflüstern“ trifft den Charakter, der online ist). Wer das nicht möchte:
+  /nex twinks aus. „… ist jetzt online/offline“ übernimmt NexLoot sofort, und solange die Berufe-Seite
+  offen ist, holt es die Gildenliste alle 30 Sekunden neu.
+  Ab 0.36: Vor jedem Rezept steht sein Symbol. Rechts über der Liste „Sortieren“: Seltenheit (beste zuerst,
+  mit Überschriften „Episch“, „Rar“ …), Name (A-Z) oder online zuerst. Ein Klick auf einen der farbigen
+  Kästen (Episch, Rar, Selten, Gewöhnlich) blendet diese Seltenheit aus, noch ein Klick zeigt sie wieder.
+  Beides bleibt gespeichert, auch nach /reload.
+* Ab 0.32 merkt sich jeder die Rezeptlisten, die in der Gilde verschickt werden (vorher nur Offiziere). Wer
+  einen Beruf auswählt, ruft dessen Listen ab: Wer online ist, schickt seine, ein Offizier die gespeicherten der
+  anderen. Bei der Suche ergänzt ein Offizier ebenso die Rezepte derer, die offline sind. Während einer
+  Loot-Session schicken Offiziere dafür nichts.
+* Offiziere (Recht „Verwaltung“) sammeln die Rezepte aller. Fehlt einem Offizier eine Liste, fragt
+  sein Addon von selbst nach. Rezepte von Twinks auf demselben Account kommen beim Einloggen mit.
+* Die Companion-App eines Offiziers lädt sie hoch. Die Webapp zeigt sie im Reiter „Berufe“: Suche beim Tippen,
+  jeder Beruf zum Aufklappen (Rezept -> wer es kann, online zuerst), „nur online“. Im Reiter „Gilde“ ist jeder
+  Beruf mit Rezepten unterstrichen: anklicken, dann stehen darunter alle Rezepte dieses Spielers.
+* Webapp ab 0.33: Rezeptnamen in ihrer Seltenheit; ab dem 4. Hersteller ein Dropdown „+2 weitere“. Twinks:
+  Wer seine Charaktere über Discord verknüpft hat („Mein Charakter“), ist mit allen online, sobald einer online
+  ist – angezeigt als „als <Name>“ (braucht nexloot_twinks.sql, siehe unten).
+* Webapp ab 0.36: dieselben Kästen der Seltenheiten und „Sortieren“ über der Liste (gemerkt im Browser).
+* Online kennt die Webapp nur aus der Gildenliste, die die Companion-App hochlädt – und die schreibt WoW erst
+  bei /reload oder beim Ausloggen eines Offiziers. Ist der Stand älter als 15 Minuten, zeigt die Webapp
+  „vor 40 Min.“ (gelb) statt „offline“ und sagt oben, von wann der Stand ist.
+* Nach dem Ende einer Session fragt NexLoot Offiziere, auf deren PC die Companion-App läuft: „Jetzt
+  hochladen?“. Ein Klick lädt die Oberfläche neu, die App bringt die Session sofort in die Webapp und nach
+  Discord (sonst erst beim Ausloggen). Ohne Nachfrage: /nex hochladen.
+
+Einrichten:
+1. nexloot_rezepte.sql und nexloot_twinks.sql sind schon aus Schritt 1 ausgeführt (Update von einem
+   älteren Kit: jetzt beide im SQL Editor ausführen).
+2. Alle Spieler: Addon 0.50.0 und einmal jedes Berufsfenster öffnen. Ältere Versionen stören nicht, ihre
+   Rezepte fehlen nur.
+3. Prüfen: Ein Spieler öffnet ein Berufsfenster, ein Offizier mit App macht danach /reload. Im Protokoll der
+   App (Rechtsklick auf das N -> „Protokoll öffnen“) steht „Rezepte hochgeladen (… Rezeptlisten …)“, und in
+   der Webseite füllt sich der Reiter „Berufe“.
+Twinks gemeinsam online braucht nexloot_twinks.sql. Ohne die Datei läuft alles weiter, nur ohne Twinks. In
+der Webseite sieht man dann, welche Charaktere zusammengehören (nur die Charakternamen, keine Discord-Namen).
+
+Gut zu wissen:
+* Die Namen der Rezepte kommen in der Spielsprache des Offiziers in die Webapp. Gesucht wird dort in allen
+  Sprachen, die es gibt. Im Spiel sucht jeder in der Sprache der anderen Spieler (in einer deutschen Gilde
+  also deutsch).
+* Wer einen Beruf ablegt, verschwindet mit diesem Beruf aus der Suche, sobald ein Offizier ihn wieder online
+  sieht. Wer die Gilde verlässt, steht nicht mehr in der Webapp (im Spiel nach 90 Tagen nicht mehr).
+
+
+12. AUSRÜSTUNG IM REITER „GILDE“ UND IM RAID-PLANER (Addon 0.35, Companion-App 1.10.0)
+--------------------------------------------------------------------------------------
+Was es macht:
+* Das Addon liest bei jedem Spieler die angelegte Ausrüstung: Items mit Itemlevel, Seltenheit und
+  Verzauberung. Ändert sich etwas (anderes Item, neu verzaubert), geht die Liste an die Offiziere. Im Spiel
+  prüft jeder seine eigene mit /nex ausrüstung (Ø Itemlevel und welche Plätze noch keine Verzauberung haben).
+* Offiziere (Recht „Verwaltung“) sammeln die Listen. Fehlt einem Offizier eine Liste oder ist sie
+  anders, fragt sein Addon von selbst nach. Die Ausrüstung von Twinks auf demselben Account kommt beim
+  Einloggen mit.
+* Die Companion-App eines Offiziers lädt sie hoch. Die Webapp zeigt sie:
+  - Reiter „Gilde“: unter dem Namen „Ausrüstung ▾“ (gelbe Zahl = Plätze ohne Verzauberung). Aufgeklappt
+    stehen alle Plätze mit Itemlevel, dem Item in seiner Seltenheit (Link zu Wowhead) und der Verzauberung.
+    Fehlt eine, steht dort „keine Verzauberung“ und wer in der Gilde sie machen kann (aus den Rezepten,
+    wer online ist, fett).
+  - Raid-Planer (Reiter „Raids“): auf jeder Karte Ø Itemlevel und die gelbe Zahl; über den Gruppen der
+    Ø des Raids, wer noch Verzauberungen braucht und von wie vielen die Ausrüstung bekannt ist. Ein Klick
+    auf einen Spieler zeigt seine Ausrüstung (beim Bearbeiten: Klick auf die Zahl, der Name wählt weiter
+    aus). Blasse Zahlen: der Stand ist älter als zwei Wochen.
+* „Keine Verzauberung“ gibt es nur, wo man in WoW Forever verzaubern kann: Kopf, Halskette, Umhang, Brust,
+  Armschiene, Handschuhe, Beine, Stiefel, Waffe, Schild bzw. Nebenhand (Kopf und Beine im Spiel ab
+  Addon 0.38.1).
+* Sehen kann das jeder, der die Webapp öffnet (wie die Gildenliste) - im Spiel kann sich die Ausrüstung
+  ohnehin jeder ansehen.
+* Ab Addon 0.37 auch im Spiel, für alle: /nex -> „Mitglieder“ (oder /nex gilde), Name anklicken. Dafür merkt
+  sich jedes Addon Rolle, Berufe und Ausrüstung, die es in der Gilde sieht; was fehlt (z. B. von allen, die
+  offline sind), schickt ein Offizier, der online ist - nur das, was sich unterscheidet. Nichts einzurichten.
+
+Einrichten:
+1. nexloot_ausruestung.sql ist schon aus Schritt 1 ausgeführt (Update von einem älteren Kit: jetzt im SQL
+   Editor ausführen).
+2. Alle Spieler: Addon 0.50.0. Ältere Versionen ab 0.35 stören nicht, ihre Ausrüstung fehlt nur.
+3. Prüfen: Ein Spieler loggt ein (oder legt ein anderes Item an), ein Offizier mit App macht danach /reload.
+   Im Protokoll der App (Rechtsklick auf das N -> „Protokoll öffnen“) steht „Ausrüstung hochgeladen
+   (… Spieler …)“, und in der Webseite steht im Reiter „Gilde“ unter dem Namen „Ausrüstung ▾“.
+
+Gut zu wissen:
+* Item- und Verzauberungsnamen kommen in der Spielsprache des Offiziers in die Webapp, die Verzauberungen
+  so, wie sie im Tooltip des Items stehen.
+* Wer die Gilde verlässt, steht nicht mehr in der Webapp.
+
+
+13. MUST-HAVE BUFFS, ZUTEILEN (Webapp 0.39, Addon 0.39, Companion-App 1.11.0)
+------------------------------------------------------------------------------
+Was es macht:
+* Die Gilde legt einmal fest, welche Buffs und Debuffs in jeden Raid gehören (z. B. Arkane Intelligenz,
+  Rudelführer, Fluch der Elemente). Im Raid-Planer (Reiter „Raids“) stehen sie in der Übersicht „Im Raid“
+  unter den Gruppen (ab Webapp 0.41.2 – die Leiste über den Gruppen gibt es nicht mehr): mit ★ markiert,
+  rot = fehlt, im Kopf „Must-haves 13/15 · fehlt: …“. Zieht man einen Hexer in eine Gruppe, ist
+  „Fluch der Elemente“ da, bei einem Druiden mit Wilder Kampf „Rudelführer“. Bei manchen zählt der Spec bzw. die Talente
+  (Rudelführer / Mondkin-Aura: Wilder Kampf oder Gleichgewicht 21+, Aura des Volltreffers: Treffsicherheit 21+,
+  Manaflut: Wiederherstellung 16+ ...; Segen der Könige, Göttlicher Willen und Furchtzauberschutz hat in WoW
+  Forever jeder Paladin bzw. Priester).
+  Maus drüber: wer es kann und wer in den Gruppen es kann.
+* Die Übersicht „Im Raid“ zeigt alle Buffs und Debuffs mit Symbol und Namen, nach Art sortiert
+  (Klassen-Buffs, Segen, Auren, Totems, Flüche, Rüstung ...). Grau = fehlt im ganzen Raid. Rechts steht, wer
+  es hat. Was in WoW Forever nur für die eigene Gruppe wirkt (Totem der Manaflut), steht zusätzlich klein bei
+  jeder Gruppe. Lässt sich zuklappen (der Kopf mit den Zählern bleibt), der Browser merkt sich das.
+* Zuteilen (Offiziere, beim Bearbeiten): auf eine Zeile der Übersicht „Im Raid“ klicken,
+  dann aus der Liste wählen, wer in den Gruppen es kann (auch mehrere). Zuteilen lässt sich, was einer für den
+  ganzen Raid übernimmt: alle Debuffs (Hexer X -> Tollkühnheit, Hexer Y -> Elemente, Krieger -> Rüstung
+  zerreißen), die raidweiten Totems (Schamane A -> Windzorn, Schamane B -> Erdstärke), Schlachtruf und die
+  Segen. Bei Seelenstein, Anregen, Seele der Macht und Furchtzauberschutz dazu „auf“ wen (z. B. Seelenstein
+  auf einen Heiler, Furchtzauberschutz auf den Haupttank). Raidweite Buffs wie Arkane Intelligenz oder Rudelführer werden nicht
+  zugeteilt, die Übersicht zeigt nur, ob sie da sind. Gespeichert wird mit dem Setup.
+* Wer eingeteilt ist, sieht seine Aufgabe: in der Webapp oben im Setup („Deine Aufgabe: …“) und auf der
+  Startseite bei „Nächster Raid“, im Spiel auf der Seite „Raid-Setup“ bei „Du:“. Ändert sie sich, meldet das
+  Addon es im Chat.
+* Im Spiel (ab Addon 0.41.2): über den Gruppen die Zeile „Im Raid“ mit „Must-haves 14/15“ und dem, was
+  fehlt (rot). Der Knopf „Buffs & Debuffs“ zeigt die ganze Übersicht, die Must-haves mit einem Stern.
+  „Aufgaben ansagen“ (Raidleiter / Assistent im Raid, auch /nex setup ansagen) schreibt alle Zuteilungen
+  in den Raid-Chat.
+
+Einrichten:
+1. nexloot_buffs.sql ist schon aus Schritt 1 ausgeführt (Update von einem älteren Kit: jetzt im SQL Editor
+   ausführen).
+2. Webseite -> „Raids“ -> ein Setup „Bearbeiten“ -> oben in „Im Raid“ „Must-haves festlegen …“: anhaken, was in
+   jeden Raid gehört -> „Für die Gilde speichern“ (gilt für alle Setups). Bis dahin gilt eine Standard-Liste.
+3. Alle Spieler: Addon 0.50.0. Ältere Versionen stören nicht, sie sehen nur keine Must-haves und Aufgaben.
+4. Setups, die schon vor dem Update veröffentlicht waren, einmal öffnen und wieder veröffentlichen – erst dann
+   kommen Must-haves und Zuteilungen ins Spiel (nach /reload beim Offizier mit App).
+
+Gut zu wissen:
+* Ohne nexloot_buffs.sql läuft alles, nur „Für die Gilde speichern“ geht nicht (die Webapp sagt das).
+* Ob jemand etwas kann, richtet sich nach Klasse, Spec und Talenten wie beim Spec-Symbol im Raid-Planer
+  (ein von Hand gesetzter Spec geht vor). Ist kein Spec bekannt, zählen Talent-Buffs nicht.
+* Talent-Buffs (Rechtfertigung, Rudelführer / Mondkin-Aura, Aura des Volltreffers, Seele der Macht, Inspiration,
+  Ahnenheilung, Manaflut, Insektenschwarm): Ab Addon 0.39 meldet jeder mit seinen Talentpunkten, ob er sie wirklich
+  geskillt hat (z. B. Rechtfertigung als Vergelter meist nicht). Dann zählt nur, wer sie geskillt hat. Wer für so
+  etwas eingeteilt ist, es aber nicht geskillt hat, steht im Raid-Planer mit ⚠. Im Spiel bekommt der Raidleiter
+  einen Hinweis im Chat, sobald derjenige im Raid ist, und der Spieler sieht es rot bei „Du:“.
+* Zugeteilt werden kann nur, wer in einer Gruppe steht. Wer aus den Gruppen genommen wird, verliert seine
+  Zuteilung beim Speichern.
+* Die Liste folgt WoW Forever: Was gleich wirkt, ist ein Eintrag (Rudelführer / Mondkin-Aura, Feenfeuer / Fluch
+  der Tollkühnheit, Rüstung zerreißen / schwächen). Was in Forever nur noch dem Zaubernden hilft oder entfernt
+  wurde, fehlt (Fluch der Schatten, Verbesserter Schattenblitz, Versengen, Winterkälte, Schattenweben,
+  Sturmschlag, Totem der beruhigenden Winde), ebenso Aura der Hingabe, Feuerwiderstand, Blutpakt und die Totems
+  der Manaquelle und der Flammenzunge.
+
+
+14. LOOT COUNCIL UND PRIO-LISTEN (Addon 0.50, Companion-App 1.13.0, Webapp 0.50)
+---------------------------------------------------------------------------------
+Ab 0.50 verteilt NexLoot ohne Nex-Coins: Ein Loot Council stimmt ab, der Plündermeister teilt zu.
+Dazu hat jeder eine Prio-Liste mit bis zu 10 Items.
+
+So läuft es im Raid:
+* Jeder meldet zu jedem Item BiS, Upgrade, Offspec, Transmog oder Passen, auf Wunsch mit einer kurzen Notiz.
+* Der Council sieht zu jedem Interessenten die Antwort, die Notiz, den Platz auf seiner Prio-Liste (P1 bis P10),
+  wie viele Items er in den letzten 4 Wochen bekommen hat und wie oft er dabei war. Dann stimmt er ab
+  (Knopf „Stimme“ beim Spieler).
+* Unter dem Namen stehen Hinweise für den Council, bei allen, die nicht passen: „heute schon 1 Item“ (orange; das
+  Item selbst und Entzaubern zählen nicht), „neu seit 5 Tagen“ (blau; die ersten 4 Wochen nach dem Beitritt) und
+  „keine Prio-Liste“ (grau). Ist die Zeile zu lang, zeigt die Maus auf dem Spieler alles.
+* Der Plündermeister teilt mit einem Klick an die Mehrheit zu („An <Name> zuteilen“). Bei Gleichstand oder ohne
+  Stimmen entscheidet er selbst. Im Raid-Chat steht dann z. B. „[NexLoot] Item -> Name (BiS, Council 3:1)“,
+  genauso in der Historie, der Webapp und der Discord-Zusammenfassung.
+* Wer im Council ist: im Spiel Zahnrad -> Berechtigungen -> „Loot Council“ (der Gildenmeister gehört immer dazu).
+  Wer wie abgestimmt hat, sehen nur Offiziere: im Spiel und in der Webapp unter „Sessions“ (Antworten aufklappen).
+
+Prio-Listen:
+* Bis zu 10 Items, oben das dringendste. Im Spiel: /nex prio, dann Items per Shift-Klick (z. B. aus AtlasLoot)
+  oder Item-Nummer eintragen. In der Webapp: Reiter „Prio-Liste“ – mit Discord angemeldet und Charakter
+  verknüpft (Schritt 8). Offiziere können dort jede Liste ändern.
+* Alle sehen alle Listen („Wer will was?“). Was jemand über NexLoot bekommen hat oder trägt, steht automatisch
+  als „hat es“ da. Sonst gibt es den Knopf „habe ich“.
+* Im Spiel steht im Tooltip jedes Items, wer es auf der Liste hat, z. B. „NexLoot: Prio im Raid: Lyria (P1),
+  Tessa (P3) (+1 nicht dabei)“. Im Raid oder in der Gruppe nur die Anwesenden, sonst alle aus der Gilde. Wer es
+  schon hat, fällt weg. Bei mehr als 8 Namen steht „+N weitere“ da.
+* Es gilt die zuletzt geänderte Fassung. Im Spiel gleichen sich die Listen über die Gilde ab. Zwischen Spiel und
+  Webapp tragen sie die Companion-Apps der Offiziere hin und her: Änderungen aus dem Spiel kommen beim /reload
+  oder Ausloggen eines Offiziers hoch, Änderungen aus der Webapp kommen beim nächsten /reload ins Spiel.
+* Raid-Planer (Webapp, Reiter „Raids“): bei jedem Setup „Item zeigen“. Dann steht an jedem Spieler sein Platz
+  (P1, P2 …) oder „hat es“, alle anderen sind blass. Darüber: wer es im Setup noch braucht, wer es schon hat und
+  wer es auf der Liste hat, aber nicht eingeplant ist.
+* Raid-Planer, Übersicht „Im Raid“ unter den Gruppen: neu der Abschnitt „Utility“ – wie viele in den Gruppen
+  unterbrechen, Magie bannen, Flüche aufheben, Gift und Krankheiten heilen, Gegner bannen (Purge) und Einlullenden
+  Schuss haben (×-Zahl; grau = niemand). Die Maus auf einer Zeile zeigt, wer es ist. Priester zählen beim Unterbrechen
+  nur mit Schatten (Schweigen), Druiden nur mit Wilder Kampf (Wilde Attacke); Hexenmeister mit Teufelsjäger zählen
+  nicht mit, Einlullender Schuss zählt alle Jäger (das Buch hat nicht jeder).
+
+Die Nex-Coins ruhen: Alle Stände bis zum Umstieg bleiben gespeichert, nur der Verfall ist aus. Die Webapp zeigt
+statt der Rangliste die Loot-Übersicht: Items und Anwesenheit für die letzten 4 Wochen, 3, 6 oder 12 Monate oder den
+ganzen Zeitraum (oben auswählen, der Browser merkt es sich), dazu der letzte Raid mit Ergebnis. Die Historie zeigt nur
+noch Loot. Die alten Coin-Einträge stehen unter „Nur Coins (alt)“.
+
+So zählt die Anwesenheit („Dabei“, im Spiel und in der Webapp):
+* Gezählt werden Raidabende. Ein Abend geht bis 6 Uhr morgens. Mehrere Sessions an einem Abend (z. B. Kern und
+  Onyxia) zählen einmal.
+* Dabei ist, wer an dem Abend mindestens einmal in der Raidgruppe war, während eine NexLoot-Session lief. Wer
+  später kommt oder früher geht, zählt also mit.
+* Die Ersatzbank zählt als dabei: wer im Raid-Setup des Abends (Webapp, Reiter „Raids“) auf der Ersatzbank steht.
+  Das trägt der Plündermeister beim Beenden der Session ein (er braucht dafür das Setup im Spiel, also wie immer
+  über die Companion-App eines Offiziers). Ältere Abende mit „Coins für die Ersatzbank“ zählen genauso.
+* Prozent = Abende dabei / Raidabende im Zeitraum. Neue Mitglieder zählen ab ihrem Beitritt: Abende davor fallen
+  für sie weg (außer sie waren doch dabei). Den Beitritt merkt sich NexLoot, sobald ein Offizier mit Addon 0.50
+  online ist oder sich das nächste Mal einloggt. Wer schon vor 0.50 in der Gilde war, zählt wie bisher.
+  In der Webapp steht dann ein * an der Zahl (z. B. „2/3*“), Tooltip und Spielerseite nennen das Datum.
+  Twinks zählen je Charakter.
+* Im Council-Fenster im Spiel gelten immer die letzten 4 Wochen. Der Tooltip am Spieler zeigt auch, wie viele
+  Abende davon auf der Ersatzbank waren und ab wann gezählt wird.
+* Nachträglich ändern (Gildenmeister, Offiziere): im Spiel Datenbank -> Reiter „Spieler“ -> Rechtsklick auf den Namen ->
+  „Anwesenheit ändern“. Für jeden Raidabend der letzten 4 Wochen: „dabei“, „Ersatzbank“ oder „nicht dabei“ (zählt als 0),
+  z. B. wenn jemand auf der Ersatzbank stand, aber ausgefallen ist, oder nach 10 Minuten weg war. „wie aufgezeichnet“
+  nimmt die Änderung zurück. Das gilt sofort für alle und kommt über die Companion-App in die Webapp (dort mit „× von
+  Hand geändert“ im Tooltip). Alle anderen sehen dort per Rechtsklick „Anwesenheit ansehen“.
+* Reroll auf einen Twink: Rechtsklick auf den alten Charakter -> „Auf neuen Charakter übertragen“ und den neuen wählen
+  (Twinks stehen oben). Ab dann zählen Loot und Anwesenheit des alten Charakters für den neuen – auch im Council und in
+  der Webapp –, und der neue gilt nicht als neues Mitglied. Der alte verschwindet aus den Listen, seine Einträge bleiben
+  in der Historie mit seinem Namen stehen. Rückgängig: Rechtsklick auf den neuen -> „Übertragung von … aufheben“.
+  Die Prio-Liste wird nicht übertragen (andere Klasse, andere Items).
+* Probeläufe (z. B. der Testlauf vor dem ersten Raid) zählen auch als Raidabend. Wer das nicht will: innerhalb
+  von 24 Stunden danach im Spiel Zahnrad -> „Daten löschen (Wipe)“ -> „Sessions“ (und „Historie“, wenn dabei Items
+  vergeben wurden) anhaken, Zeitraum „1 Tag zurücksetzen (letzte 24 Std.)“. Dafür braucht es das Wipe-Passwort.
+
+Einrichten (neu): nexloot_council.sql ist schon aus Schritt 1 ausgeführt. Dann im Spiel den Council
+festlegen: Zahnrad -> Berechtigungen -> „Loot Council“ bei den Spielern anhaken.
+
+Update von einem älteren Kit (z. B. 1.8.2) – in dieser Reihenfolge:
+1. In Supabase -> „SQL Editor“ nacheinander ausführen: nexloot_gilde.sql, nexloot_konten.sql,
+   nexloot_twinks.sql, nexloot_rezepte.sql, nexloot_ausruestung.sql, nexloot_buffs.sql und zuletzt
+   nexloot_council.sql. nexloot.sql nicht (sie setzt das Passwort von ganz unten neu). Mit Raid-Helper
+   auch die neue nexloot_raidhelper.sql. Am Ende steht „NexLoot Loot Council eingerichtet – Coin-Verfall:
+   aus“. Vor dem nächsten Mittwoch 5:30 Uhr ausführen, sonst zieht die Datenbank noch einmal 10 % ab.
+2. Webseite: die neue index.html hochladen (wie in Schritt 2 unter „Neue Version der Webseite“).
+3. Jeder Offizier: Companion-App 1.13.0 (wie in Schritt 3 unter „Update“). Erst danach mit Addon 0.50
+   einloggen, sonst postet die alte App in Discord noch die Coin-Liste, und die Prio-Listen bleiben im Spiel.
+4. Alle Spieler: Addon 0.50.0. Offiziere, die von Hand aktualisieren: vorher im neuen Ordner „NexLoot“ die
+   Datei WebData.lua löschen. Wer noch ein älteres Addon hat, kann weiter Bedarf melden, sieht aber keinen
+   Council und keine Prio-Listen.
+5. Council festlegen: im Spiel Zahnrad -> Berechtigungen -> „Loot Council“ bei den Spielern anhaken.
+6. Prüfen: In der Webseite „Prio-Liste“ eine Liste anlegen, ein Offizier mit App macht danach /reload – im
+   Spiel zeigt /nex prio die Liste. Umgekehrt: im Spiel ändern, /reload beim Offizier, Webseite neu laden.
+
+Ausprobieren ohne Raid: /nex test – Testspieler melden Bedarf, zwei davon sind der Council. Es wird nichts
+gespeichert und nichts an die Gruppe geschickt. Ende: /nex clear.
+
+Zurück zu den Coins (falls gewünscht): Die letzte Version mit Coins ist Addon 0.41.2, den Verfall dafür
+schaltet "1 Supabase\alt - nur fuer Coins\nexloot_verfall.sql" wieder ein.
+Die Coin-Stände sind ja noch da.
+
+
 SO LÄUFT DER ABGLEICH
 ---------------------
 * WoW speichert die NexLoot-Daten beim Ausloggen und bei /reload. Ein paar Sekunden später lädt
   die Companion-App den neuen Stand hoch.
 * Hat die Datenbank einen neueren Stand (z. B. ein anderer Offizier hat einen Raid geleitet,
-  während du offline warst, oder der Verfall am Mittwoch), schreibt die App ihn in den
-  NexLoot-Ordner (Datei WebData.lua). Beim nächsten Einloggen bzw. /reload übernimmt das Addon ihn
-  und verteilt ihn über die Gilde an alle anderen. Genauso kommen die Raid-Setups ins Spiel.
+  während du offline warst), schreibt die App ihn in den NexLoot-Ordner (Datei WebData.lua).
+  Beim nächsten Einloggen bzw. /reload übernimmt das Addon ihn und verteilt ihn über die Gilde an
+  alle anderen. Genauso kommen die Raid-Setups und die Prio-Listen aus der Webseite ins Spiel.
 * Das Addon übernimmt nie einen Webapp-Stand über eigene, noch nicht abgeglichene Änderungen.
   Dann erscheint im Chat "Webapp-Stand nicht übernommen" und die App gleicht zuerst ab.
-* Hat die Datenbank nur den Verfall neu und dein Spiel eigene Einträge, zieht die App den Verfall
-  von deinem Spielstand ab und lädt beides zusammen hoch. Es geht nichts verloren.
 * Konflikt: Haben zwei Offiziere unabhängig voneinander Loot verteilt (ohne sich dazwischen im
   Spiel oder über die App zu sehen), gilt für alle der Stand aus der Datenbank. Die App meldet
   das und legt einen Bericht an (Klick auf die Meldung). Darin stehen die Einträge aus deinem
-  Spiel, die nicht übernommen wurden, damit du sie mit /nex history add bzw. /nex coins
-  nachtragen kannst.
+  Spiel, die nicht übernommen wurden, damit du sie mit /nex history add nachtragen kannst.
 * Läuft die App bei einem Offizier länger als 12 Stunden nicht, erinnert ihn das Addon beim
   Einloggen daran.
 * Jeder Stand wird in Supabase zusätzlich gesichert (die letzten 300). Notfalls zurückholen im
   SQL Editor:
       select id, rev, created_at, created_by from nexloot_snapshots order by id desc;
       select nexloot_restore('MyGuild', <id>, '<Schreib-Passwort>');
-* Kostenlose Supabase-Projekte werden nach 7 Tagen ohne Nutzung pausiert, dann läuft auch der
-  Verfall nicht. Solange eine Companion-App läuft, passiert das nicht. Ein verpasster Verfall
-  wird nachgeholt, sobald das Projekt wieder läuft. Notfall im Spiel: /nex decay now (zieht nur
-  ab, wenn wirklich eine Woche fehlt).
+* Kostenlose Supabase-Projekte werden nach 7 Tagen ohne Nutzung pausiert. Solange eine
+  Companion-App läuft, passiert das nicht. Falls doch: in Supabase das Projekt öffnen und
+  "Resume project" klicken.
 
 
 SICHERHEIT
 ----------
-* Die Webseite und der öffentliche Schlüssel können Coins, Loot und Historie nur lesen. Schreiben
+* Die Webseite und der öffentliche Schlüssel können Loot, Historie und Prio-Listen nur lesen. Die
+  eigene Prio-Liste ändert man nur mit Discord-Anmeldung, die Stimmen des Loot Council sehen nur
+  Offiziere. Schreiben
   geht nur mit dem Schreib-Passwort. Die App speichert es mit der Windows-Verschlüsselung, lesbar
   nur für deinen Windows-Benutzer. Das gilt auch für die Discord-Webhooks und das Mail-App-Passwort.
 * Anmelden mit Discord (Schritt 8): Angemeldete Spieler können nur ihre eigenen Charaktere
@@ -504,7 +767,7 @@ WENN ETWAS NICHT KLAPPT
 * „Raid-Setups sind noch nicht eingerichtet“ bzw. „… fehlt noch die neue nexloot_konten.sql“:
   nexloot_konten.sql im SQL Editor ausführen (Schritt 1, Punkt 4). Danach die Webseite neu laden.
 * Raid-Setup fehlt im Spiel („Noch kein Raid-Setup“): Ein Offizier mit Addon 0.30 und Companion-App
-  1.8.x muss nach dem Veröffentlichen einmal /reload machen (Schritt 9). Im Status der App muss
+  ab 1.8 muss nach dem Veröffentlichen einmal /reload machen (Schritt 9). Im Status der App muss
   „Raid-Setups fürs Spiel: … veröffentlicht“ stehen.
 * „Alle einladen“ meldet „Nicht gefunden (Name prüfen)“: Den Namen im Setup prüfen - er muss genau wie
   im Spiel geschrieben sein.
@@ -536,6 +799,16 @@ WENN ETWAS NICHT KLAPPT
   und zeigt zu jedem Schritt, was Raid-Helper antwortet.
 * Ein Spieler hat im Editor kein ✔, obwohl er bei Raid-Helper angemeldet ist: Sein Charakter ist in der
   Webseite nicht mit seinem Discord verknüpft (Reiter „Verwaltung“).
+* „Prio-Listen sind noch nicht eingerichtet …“ in der Webseite, oder die Prio-Listen kommen nicht ins
+  Spiel: nexloot_council.sql ausführen (Schritt 1, Punkt 4). Lief die Companion-App 1.13.0 schon
+  vorher, versucht sie es nach 6 Stunden von selbst wieder.
+* In Discord kommt nach dem Raid noch die Coin-Liste: Eine Companion-App ist älter als 1.13.0 – bei
+  jedem Offizier aktualisieren (Schritt 3, „Update“).
+* Jemand sieht im Spiel keinen Council und keine Prio-Liste: Er hat ein älteres Addon. /nex version
+  zeigt die Versionen aller Spieler.
+* Reiter „Berufe“ bleibt leer: nexloot_rezepte.sql fehlt (Schritt 1, Punkt 4), oder noch niemand hat
+  ein Berufsfenster geöffnet und danach als Offizier mit App /reload gemacht (Schritt 11).
+* Must-haves: „Für die Gilde speichern“ geht nicht: nexloot_buffs.sql fehlt (Schritt 1, Punkt 4).
 * Keine Verbindung zur Datenbank (Fehler unter "Status anzeigen"): Internet prüfen. Ist das
   Supabase-Projekt pausiert: in Supabase das Projekt öffnen und "Resume project" klicken.
 * Die App kann WebData.lua nicht schreiben: Der WoW-Ordner muss für deinen Windows-Benutzer

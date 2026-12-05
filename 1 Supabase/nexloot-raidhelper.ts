@@ -1,9 +1,9 @@
+// NexLoot – Brücke zu Raid-Helper (Supabase Edge Function "nexloot-raidhelper")
+//
 // English: Supabase edge function "nexloot-raidhelper" for the optional Raid-Helper connection (GUIDE.txt,
 // step 10). Supabase -> Edge Functions -> "Deploy a new function" -> "Via Editor", paste this file, name it
 // nexloot-raidhelper, deploy, then turn off "Verify JWT" on the function. It only forwards two kinds of
 // requests to Raid-Helper with the key the database passes for that call, and stores nothing.
-//
-// NexLoot – Brücke zu Raid-Helper (Supabase Edge Function "nexloot-raidhelper")
 //
 // Raid-Helper nimmt Änderungen (Komposition schreiben, ankündigen) direkt aus der Supabase-Datenbank nicht an:
 // die Verbindung wird ohne Antwort geschlossen. Die Datenbank (nexloot_raidhelper.sql) schickt sie deshalb über

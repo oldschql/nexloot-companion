@@ -15,6 +15,7 @@
 -- Raid-Helper: ein Setup kann an ein Raid-Helper-Event hängen (rh_event); dann postet Raid-Helper die Gruppen
 -- (nexloot_raidhelper.sql) und die Companion-App lässt ihre eigene Discord-Nachricht dafür weg.
 -- Alles läuft über die Funktionen unten - direkt lesen oder schreiben kann niemand.
+--
 -- English: Discord login, "my character", officers and raid setups for the website (companion app 1.8,
 -- add-on 0.30). Run this whole file once in the Supabase "SQL Editor" after nexloot.sql and nexloot_gilde.sql.
 -- Safe to run again. Then turn on the Discord login in Supabase (GUIDE.txt, step 8).
@@ -725,3 +726,25 @@ revoke all on function public.nexloot_setup_session(text, bigint, text) from pub
 grant execute on function public.nexloot_setup_session(text, bigint, text) to authenticated;
 revoke all on function public.nexloot_dc_emojis_set(text, jsonb) from public, anon;
 grant execute on function public.nexloot_dc_emojis_set(text, jsonb) to authenticated;
+
+-- 0.33: Twinks (auch einzeln als nexloot_twinks.sql)
+-- Antwort: [["Main", "Twink", ...], ...] – pro Discord-Konto eine Gruppe (nur ab zwei Charakteren),
+-- der Lieblings-Charakter zuerst
+create or replace function public.nexloot_twinks(p_guild text)
+returns jsonb
+language sql stable security definer
+set search_path = public
+as $$
+  select coalesce(jsonb_agg(g.names order by g.names->>0), '[]'::jsonb)
+    from (
+      select jsonb_agg(l.char_name order by l.fav desc, l.char_name) as names
+        from public.nexloot_links l
+        join public.nexloot_members m on m.guild = l.guild and m.name = l.char_name and m.in_guild
+       where l.guild = p_guild
+       group by l.discord_id
+      having count(*) > 1
+    ) g;
+$$;
+
+revoke all on function public.nexloot_twinks(text) from public;
+grant execute on function public.nexloot_twinks(text) to anon, authenticated;

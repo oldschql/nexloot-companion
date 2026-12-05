@@ -465,6 +465,66 @@ function Get-NexNames($v) {
     return , $list
 }
 
+# 1.13: Beitritte { Name = Unix-Zeit } (NexLoot 0.50: NexLootDB.joined; Webapp: data.joined) - sortiert, nur gueltige
+function ConvertTo-NexJoined($raw) {
+    $out = New-Object System.Collections.Specialized.OrderedDictionary
+    $m = ConvertTo-NexMap $raw
+    foreach ($n in (Get-NexSortedKeys $m)) {
+        $v = $m[$n]
+        if (([string]$n).Length -lt 2 -or -not (Test-NexNumber $v)) { continue }
+        $t = [long][math]::Floor([double]$v)
+        if ($t -gt 0) { $out[[string]$n] = $t }
+    }
+    return , $out
+}
+# zwei Staende zusammen: bei zwei Werten gilt der fruehere (wie im Addon)
+function Merge-NexJoined($a, $b) {
+    $all = New-Object 'System.Collections.Generic.SortedSet[string]' ([StringComparer]::Ordinal)
+    foreach ($src in @($a, $b)) { if ($null -ne $src) { foreach ($k in $src.Keys) { [void]$all.Add([string]$k) } } }
+    $out = New-Object System.Collections.Specialized.OrderedDictionary
+    foreach ($k in $all) {
+        $v = 0L
+        foreach ($src in @($a, $b)) {
+            if ($null -ne $src -and $src.Contains($k)) { $x = Get-NexLong $src[$k]; if ($x -gt 0 -and ($v -eq 0 -or $x -lt $v)) { $v = $x } }
+        }
+        if ($v -gt 0) { $out[$k] = $v }
+    }
+    return , $out
+}
+
+# 1.13: Rerolls { Alt = { to = Neu ("" = aufgehoben), at, by } } (NexLoot 0.50: NexLootDB.moved; Webapp: data.moved)
+function ConvertTo-NexMoved($raw) {
+    $out = New-Object System.Collections.Specialized.OrderedDictionary
+    $m = ConvertTo-NexMap $raw
+    foreach ($n in (Get-NexSortedKeys $m)) {
+        $x = $m[$n]
+        if (-not ($x -is [System.Collections.IDictionary]) -or ([string]$n).Length -lt 2) { continue }
+        $at = Get-NexField $x 'at'; $to = Get-NexField $x 'to'
+        if (-not (Test-NexNumber $at) -or [double]$at -le 0) { continue }
+        if ($null -eq $to) { $to = '' }
+        $o = [ordered]@{ to = [string]$to; at = [long][math]::Floor([double]$at) }
+        $by = Get-NexField $x 'by'; if ($by -is [string] -and $by -ne '') { $o['by'] = $by }
+        $out[[string]$n] = $o
+    }
+    return , $out
+}
+# zwei Staende zusammen: je alter Charakter gilt der neuere Eintrag
+function Merge-NexMoved($a, $b) {
+    $all = New-Object 'System.Collections.Generic.SortedSet[string]' ([StringComparer]::Ordinal)
+    foreach ($src in @($a, $b)) { if ($null -ne $src) { foreach ($k in $src.Keys) { [void]$all.Add([string]$k) } } }
+    $out = New-Object System.Collections.Specialized.OrderedDictionary
+    foreach ($k in $all) {
+        $best = $null
+        foreach ($src in @($a, $b)) {
+            if ($null -eq $src -or -not $src.Contains($k)) { continue }
+            $x = $src[$k]
+            if ($null -eq $best -or (Get-NexLong $x['at']) -gt (Get-NexLong $best['at']) -or ((Get-NexLong $x['at']) -eq (Get-NexLong $best['at']) -and [string]::CompareOrdinal([string]$x['to'], [string]$best['to']) -gt 0)) { $best = $x }
+        }
+        if ($null -ne $best) { $out[$k] = $best }
+    }
+    return , $out
+}
+
 # NexLootDB (aus der SavedVariables-Datei) bzw. Webapp-Daten -> einheitlicher Stand
 function ConvertTo-NexState($db, [long] $rev = -1) {
     if (-not ($db -is [System.Collections.IDictionary])) { return $null }
@@ -498,12 +558,14 @@ function ConvertTo-NexState($db, [long] $rev = -1) {
     $st['history'] = $hist
     $st['lastDecay'] = Get-NexLong (Get-NexField $db 'lastDecay')
     $sess = New-Object System.Collections.ArrayList
+    $votes = New-Object System.Collections.ArrayList
     foreach ($e in (ConvertTo-NexList (Get-NexField $db 'sessions'))) {
         if (-not ($e -is [System.Collections.IDictionary])) { continue }
         $x = New-Object System.Collections.Specialized.OrderedDictionary
         foreach ($k in @('sid', 'start', 'stop', 'at')) { $v = Get-NexField $e $k; if ($null -ne $v) { $x[$k] = Get-NexLong $v } }
         foreach ($k in @('host', 'name')) { $v = Get-NexField $e $k; if ($null -ne $v) { $x[$k] = [string]$v } }
         $items = New-Object System.Collections.ArrayList
+        $sessVotes = New-Object System.Collections.ArrayList
         foreach ($it in (ConvertTo-NexList (Get-NexField $e 'items'))) {
             if (-not ($it -is [System.Collections.IDictionary])) { continue }
             $y = New-Object System.Collections.Specialized.OrderedDictionary
@@ -532,11 +594,45 @@ function ConvertTo-NexState($db, [long] $rev = -1) {
                 if ($nto.Count -gt 0) { $y['nt'] = $nto }
             }
             [void]$items.Add($y)
+            # 1.13: Stimmen des Loot Council (NexLoot 0.50) - nicht in nexloot_state (oeffentlich lesbar), eigene Tabelle
+            $vm = ConvertTo-NexMap (Get-NexField $it 'v')
+            if ($vm.Count -gt 0) {
+                $vo = New-Object System.Collections.Specialized.OrderedDictionary
+                foreach ($n in (Get-NexSortedKeys $vm)) { if ([string]$n -ne '' -and $vm[$n] -is [string] -and $vm[$n] -ne '') { $vo[[string]$n] = [string]$vm[$n] } }
+                if ($vo.Count -gt 0) {
+                    $vi = [ordered]@{ id = (Get-NexLong (Get-NexField $it 'id')); w = [string](Get-NexField $it 'w'); v = $vo }
+                    [void]$sessVotes.Add($vi)
+                }
+            }
         }
         $x['items'] = $items
+        if ($sessVotes.Count -gt 0 -and $x.Contains('sid') -and $x.Contains('host')) {
+            [void]$votes.Add([ordered]@{ host = $x['host']; sid = $x['sid']; items = $sessVotes })
+        }
         # Teilnehmer (ab NexLoot 0.21, nur beim Offizier, der dabei war): im Spiel { Name = true }, in der Webapp eine Liste
         $mem = Get-NexNames (Get-NexField $e 'members')
         if ($mem.Count -gt 0) { $x['members'] = $mem }
+        # 1.13: Ersatzbank laut Raid-Setup (NexLoot 0.50) - zaehlt fuer die Anwesenheit als dabei (wer in der Gruppe war, nur in members)
+        $bn = New-Object System.Collections.ArrayList
+        foreach ($n in (Get-NexNames (Get-NexField $e 'bench'))) { if (-not $mem.Contains($n)) { [void]$bn.Add($n) } }
+        if ($bn.Count -gt 0) { $x['bench'] = $bn }
+        # 1.13: Anwesenheit von Hand geaendert (NexLoot 0.50): { Name = { v (1 dabei, 2 Bank, 0 nicht dabei, -1 wie aufgezeichnet), at, by } }
+        $fm = ConvertTo-NexMap (Get-NexField $e 'fix')
+        if ($fm.Count -gt 0) {
+            $fo = New-Object System.Collections.Specialized.OrderedDictionary
+            foreach ($n in (Get-NexSortedKeys $fm)) {
+                $f = $fm[$n]
+                if (-not ($f -is [System.Collections.IDictionary]) -or ([string]$n).Length -lt 2) { continue }
+                $fv = Get-NexField $f 'v'; $fa = Get-NexField $f 'at'
+                if (-not (Test-NexNumber $fv) -or -not (Test-NexNumber $fa) -or [double]$fa -le 0) { continue }
+                $vi = [long][math]::Floor([double]$fv)
+                if ($vi -lt -1 -or $vi -gt 2) { continue }
+                $o = [ordered]@{ v = $vi; at = [long][math]::Floor([double]$fa) }
+                $fb = Get-NexField $f 'by'; if ($fb -is [string] -and $fb -ne '') { $o['by'] = $fb }
+                $fo[[string]$n] = $o
+            }
+            if ($fo.Count -gt 0) { $x['fix'] = $fo }
+        }
         $v = Get-NexField $e 'dp'; if ($null -ne $v -and (Get-NexLong $v) -gt 0) { $x['dp'] = Get-NexLong $v } # nach Discord gepostet (Companion 1.3)
         $v = Get-NexField $e 'dps' # was gepostet wurde (Historie-Schluessel, Companion 1.5: fuer Korrekturen)
         if ($null -ne $v) {
@@ -547,6 +643,11 @@ function ConvertTo-NexState($db, [long] $rev = -1) {
         if ($x.Contains('sid') -and $x.Contains('host')) { [void]$sess.Add($x) }
     }
     $st['sessions'] = $sess
+    $st['_votes'] = $votes # 1.13 (nur fuer nexloot_votes)
+    $st['joined'] = ConvertTo-NexJoined (Get-NexField $db 'joined') # 1.13: Beitritt zur Gilde (NexLoot 0.50) - Anwesenheit ab da
+    $st['moved'] = ConvertTo-NexMoved (Get-NexField $db 'moved') # 1.13: Reroll - alter Charakter zaehlt fuer den neuen
+    $pr = Get-NexField $db 'prio' # 1.13: Prio-Listen (NexLoot 0.50) - nur fuer nexloot_prio, nie in nexloot_state
+    if ($pr -is [System.Collections.IDictionary]) { $st['_prio'] = $pr }
     # Wipe-Marker (ab NexLoot 0.20): wer wann was geloescht hat - geloeschte Sessions nicht wieder einspielen
     $wipes = New-Object System.Collections.ArrayList
     foreach ($m in (ConvertTo-NexList (Get-NexField $db 'wipes'))) {
@@ -624,6 +725,18 @@ function ConvertTo-NexState($db, [long] $rev = -1) {
     if ($rs -is [System.Collections.IDictionary]) { $st['_rosters'] = $rs }
     $mi = Get-NexField $db 'minfo'
     if ($mi -is [System.Collections.IDictionary]) { $st['_minfo'] = $mi }
+    # 1.9: Rezepte (NexLoot 0.31, nur Offiziere) - nur fuer die Webapp (nexloot_recipes), nie in nexloot_state
+    $rc = Get-NexField $db 'recipes'
+    if ($rc -is [System.Collections.IDictionary]) { $st['_recipes'] = $rc }
+    $rn = Get-NexField $db 'rnames'
+    if ($rn -is [System.Collections.IDictionary]) { $st['_rnames'] = $rn }
+    $rl = Get-NexField $db 'rnLang'
+    if ($rl -is [string] -and $rl -cmatch '^[a-z]{2}[A-Z]{2}$') { $st['_rnLang'] = $rl }
+    # 1.10: Ausruestung (NexLoot 0.35, nur Offiziere) - nur fuer die Webapp (nexloot_gear), nie in nexloot_state
+    $gr = Get-NexField $db 'gear'
+    if ($gr -is [System.Collections.IDictionary]) { $st['_gear'] = $gr }
+    $en = Get-NexField $db 'enames'
+    if ($en -is [System.Collections.IDictionary]) { $st['_enames'] = $en }
     return $st
 }
 
@@ -705,6 +818,28 @@ function Merge-NexSessions($a, $b) {
             foreach ($src2 in @($o['members'], $e['members'])) { if ($null -ne $src2) { foreach ($x in $src2) { [void]$all.Add($x) } } }
             $mem = Get-NexNames $all
             if ($mem.Count -gt 0) { $n['members'] = $mem }
+            # 1.13: Ersatzbank aus beiden zusammen (ohne wer in der Gruppe war)
+            $ball = New-Object System.Collections.ArrayList
+            foreach ($src2 in @($o['bench'], $e['bench'])) { if ($null -ne $src2) { foreach ($x in $src2) { if (-not $mem.Contains($x)) { [void]$ball.Add($x) } } } }
+            $bn = Get-NexNames $ball
+            if ($bn.Count -gt 0) { $n['bench'] = $bn }
+            # 1.13: Aenderungen von Hand aus beiden (je Name die neuere)
+            $fx = New-Object System.Collections.Specialized.OrderedDictionary
+            foreach ($src2 in @($o['fix'], $e['fix'])) {
+                if (-not ($src2 -is [System.Collections.IDictionary])) { continue }
+                foreach ($nn in $src2.Keys) {
+                    $c = $src2[$nn]
+                    if (-not $fx.Contains($nn)) { $fx[$nn] = $c; continue }
+                    $p = $fx[$nn]
+                    $ca = Get-NexLong $c['at']; $pa = Get-NexLong $p['at']
+                    if ($ca -gt $pa -or ($ca -eq $pa -and (Get-NexLong $c['v']) -gt (Get-NexLong $p['v']))) { $fx[$nn] = $c }
+                }
+            }
+            if ($fx.Count -gt 0) {
+                $fs = New-Object System.Collections.Specialized.OrderedDictionary
+                foreach ($kk in (Get-NexSortedKeys $fx)) { $fs[$kk] = $fx[$kk] }
+                $n['fix'] = $fs
+            }
             $dp = [math]::Max((Get-NexLong $o['dp']), (Get-NexLong $e['dp']))
             if ($dp -gt 0) { $n['dp'] = $dp }
             # 1.5: was gepostet wurde - vom Eintrag mit dem neueren Merker
@@ -792,6 +927,14 @@ function New-NexTarget($core, [long] $rev, $L, $W) {
     if ($null -ne $L) { $chl = $L['choices'] }
     if ($null -ne $W) { $chw = $W['choices'] }
     $t['choices'] = Merge-NexPerm $chl $chw # (neuerer Stand gewinnt, wie bei den Rechten)
+    $jl = $null; $jw = $null
+    if ($null -ne $L) { $jl = $L['joined'] }
+    if ($null -ne $W) { $jw = $W['joined'] }
+    $t['joined'] = Merge-NexJoined $jl $jw # 1.13: Beitritte (frueherer gewinnt)
+    $ml = $null; $mw = $null
+    if ($null -ne $L) { $ml = $L['moved'] }
+    if ($null -ne $W) { $mw = $W['moved'] }
+    $t['moved'] = Merge-NexMoved $ml $mw # 1.13: Rerolls (neuerer gewinnt)
     return $t
 }
 
@@ -1033,13 +1176,13 @@ function Write-NexFileAtomic([string] $Path, [string] $Text) {
 }
 
 # WebData.lua: das liest das Addon beim Laden (nach Login oder /reload)
-function Write-NexWebData([string] $Path, $target, $baseRev, [long] $checkedAt, $setups = $null) {
+function Write-NexWebData([string] $Path, $target, $baseRev, [long] $checkedAt, $setups = $null, $prio = $null) {
     $w = New-Object System.Collections.Specialized.OrderedDictionary
     foreach ($k in @('rev', 'coins', 'history', 'lastDecay', 'perm', 'wipes', 'choices')) { $w[$k] = $target[$k] }
     $sl = New-Object System.Collections.ArrayList # Sessions ohne Teilnehmer/Discord-Merker (braucht das Addon nicht)
     foreach ($e in $target['sessions']) {
         $x = New-Object System.Collections.Specialized.OrderedDictionary
-        foreach ($k in $e.Keys) { if ($k -ne 'members' -and $k -ne 'dp' -and $k -ne 'dps') { $x[$k] = $e[$k] } }
+        foreach ($k in $e.Keys) { if ($k -ne 'members' -and $k -ne 'bench' -and $k -ne 'fix' -and $k -ne 'dp' -and $k -ne 'dps') { $x[$k] = $e[$k] } }
         if ($null -ne $e['items']) {
             # 1.6: Antworten/Wuerfe/Notizen nur fuer die Webapp - das Addon hat sie selbst (haelt WebData.lua klein)
             $il2 = New-Object System.Collections.ArrayList
@@ -1057,6 +1200,7 @@ function Write-NexWebData([string] $Path, $target, $baseRev, [long] $checkedAt, 
     if ($null -ne $baseRev) { $w['baseRev'] = [long]$baseRev }
     $w['checkedAt'] = $checkedAt
     if ($null -ne $setups) { $w['setups'] = $setups } # 1.8: veroeffentlichte Raid-Setups (NexLoot 0.30)
+    if ($null -ne $prio -and $prio.Count -gt 0) { $w['prio'] = $prio } # 1.13: Prio-Listen, die in der Webapp neuer sind (NexLoot 0.50)
     $text = "-- NexLoot: Stand aus der Webapp. Geschrieben von der NexLoot-Companion-App am " +
         [DateTime]::Now.ToString('dd.MM.yyyy HH:mm:ss', $script:NexInv) + ".`n-- Nicht von Hand bearbeiten.`nNexLootWebData = " +
         (ConvertTo-NexLua $w) + "`n"
@@ -1064,6 +1208,125 @@ function Write-NexWebData([string] $Path, $target, $baseRev, [long] $checkedAt, 
 }
 
 function Get-NexUnixNow() { return [long][math]::Floor(([DateTime]::UtcNow - [DateTime]'1970-01-01').TotalSeconds) }
+
+# ---------------------------------------------------------------------------------------------
+# 1.13: Loot Council (NexLoot 0.50) - Prio-Listen und Stimmen (Datenbank: nexloot_council.sql)
+# ---------------------------------------------------------------------------------------------
+# Prio-Listen einheitlich: { Name = { at, by, l = [IDs, hoechstens 10], h = [IDs] } }
+# Spiel: h = { [ID] = true }, Webapp: h = [IDs]. "habe ich" nur fuer Items, die auf der Liste stehen.
+function ConvertTo-NexPrioMap($raw) {
+    $out = New-Object System.Collections.Specialized.OrderedDictionary
+    $m = ConvertTo-NexMap $raw
+    foreach ($n in (Get-NexSortedKeys $m)) {
+        $x = $m[$n]
+        if (-not ($x -is [System.Collections.IDictionary]) -or ([string]$n).Length -lt 2) { continue }
+        $l = New-Object System.Collections.ArrayList
+        foreach ($id in (ConvertTo-NexList (Get-NexField $x 'l'))) {
+            if (-not (Test-NexNumber $id)) { continue }
+            $v = [long][math]::Floor([double]$id)
+            if ($v -gt 0 -and -not $l.Contains($v) -and $l.Count -lt 10) { [void]$l.Add($v) }
+        }
+        $hs = New-Object 'System.Collections.Generic.SortedSet[long]'
+        $hv = Get-NexField $x 'h'
+        if ($hv -is [System.Collections.IDictionary]) {
+            foreach ($k in $hv.Keys) { $v = 0L; if ([long]::TryParse([string]$k, [ref]$v) -and $hv[$k] -eq $true) { [void]$hs.Add($v) } }
+        } else {
+            foreach ($id in (ConvertTo-NexList $hv)) { if (Test-NexNumber $id) { [void]$hs.Add([long][math]::Floor([double]$id)) } }
+        }
+        $h = New-Object System.Collections.ArrayList
+        foreach ($v in $hs) { if ($l.Contains($v)) { [void]$h.Add($v) } }
+        $o = New-Object System.Collections.Specialized.OrderedDictionary
+        $o['at'] = Get-NexLong (Get-NexField $x 'at')
+        $by = Get-NexField $x 'by'; if ($by -is [string] -and $by -ne '') { $o['by'] = $by } else { $o['by'] = [string]$n }
+        $o['l'] = $l
+        $o['h'] = $h
+        $out[[string]$n] = $o
+    }
+    return , $out
+}
+
+# Abgleich: neuer im Spiel -> hochladen; neuer in der Webapp -> Rueckgabe (kommt in WebData.lua)
+function Update-NexPrio($ctx, $L, [long] $Now) {
+    $cfg = $ctx.cfg; $state = $ctx.state
+    if ($state.Contains('prioOff') -and $Now -lt (Get-NexLong $state['prioOff'])) { return $null }
+    $local = ConvertTo-NexPrioMap $L['_prio']
+    $web = $null
+    try {
+        $web = ConvertTo-NexPrioMap (Invoke-NexHttp $cfg 'POST' '/rest/v1/rpc/nexloot_prio_list' ([ordered]@{ p_guild = $cfg.guild }))
+    } catch {
+        $msg = [string]$_
+        if (Test-NexMissingRpc $msg 'nexloot_prio_list') { $state['prioOff'] = $Now + 21600; return $null } # nexloot_council.sql fehlt noch
+        throw
+    }
+    $up = New-Object System.Collections.Specialized.OrderedDictionary
+    foreach ($n in $local.Keys) {
+        $a = $local[$n]; $b = $null; if ($web.Contains($n)) { $b = $web[$n] }
+        if ($a['at'] -gt 0 -and ($null -eq $b -or $a['at'] -gt $b['at'])) { $up[$n] = $a }
+    }
+    if ($up.Count -gt 0) {
+        [void](Invoke-NexHttp $cfg 'POST' '/rest/v1/rpc/nexloot_prio_push' ([ordered]@{ p_guild = $cfg.guild; p_lists = $up; p_secret = $cfg.password }))
+        foreach ($n in $up.Keys) { $web[$n] = $up[$n] }
+    }
+    $down = New-Object System.Collections.Specialized.OrderedDictionary
+    foreach ($n in $web.Keys) {
+        $b = $web[$n]; $a = $null; if ($local.Contains($n)) { $a = $local[$n] }
+        if ($b['at'] -gt 0 -and ($null -eq $a -or $b['at'] -gt $a['at'])) { $down[$n] = $b }
+    }
+    return , $down
+}
+
+# Beitritte und Rerolls, die der Webapp fehlen (oder dort aelter sind), ergaenzen - ohne den Stand zu aendern
+# (nexloot_council.sql: nexloot_meta_add). Rueckgabe: wie viele Eintraege hochgeladen wurden.
+function Push-NexMeta($ctx, $target, $W) {
+    $cfg = $ctx.cfg; $state = $ctx.state
+    if ($null -eq $target) { return 0 }
+    $now = Get-NexUnixNow
+    if ($state.Contains('metaOff') -and $now -lt (Get-NexLong $state['metaOff'])) { return 0 }
+    $hj = $null; $hm = $null
+    if ($null -ne $W) { $hj = $W['joined']; $hm = $W['moved'] }
+    $uj = New-Object System.Collections.Specialized.OrderedDictionary
+    if ($null -ne $target['joined']) {
+        foreach ($n in $target['joined'].Keys) {
+            $v = Get-NexLong $target['joined'][$n]; $w = 0L
+            if ($null -ne $hj -and $hj.Contains($n)) { $w = Get-NexLong $hj[$n] }
+            if ($v -gt 0 -and ($w -le 0 -or $v -lt $w)) { $uj[$n] = $v }
+        }
+    }
+    $um = New-Object System.Collections.Specialized.OrderedDictionary
+    if ($null -ne $target['moved']) {
+        foreach ($n in $target['moved'].Keys) {
+            $x = $target['moved'][$n]; $y = $null
+            if ($null -ne $hm -and $hm.Contains($n)) { $y = $hm[$n] }
+            if ($null -eq $y -or (Get-NexLong $x['at']) -gt (Get-NexLong $y['at']) -or ((Get-NexLong $x['at']) -eq (Get-NexLong $y['at']) -and [string]::CompareOrdinal([string]$x['to'], [string]$y['to']) -gt 0)) { $um[$n] = $x }
+        }
+    }
+    if ($uj.Count -eq 0 -and $um.Count -eq 0) { return 0 }
+    try {
+        [void](Invoke-NexHttp $cfg 'POST' '/rest/v1/rpc/nexloot_meta_add' ([ordered]@{ p_guild = $cfg.guild; p_joined = $uj; p_moved = $um; p_secret = $cfg.password }))
+    } catch {
+        if (Test-NexMissingRpc ([string]$_) 'nexloot_meta_add') { $state['metaOff'] = $now + 21600; return 0 }
+        throw
+    }
+    return ($uj.Count + $um.Count)
+}
+
+# Stimmen des Loot Council hochladen (nur wenn sich etwas geaendert hat)
+function Push-NexVotes($ctx, $L) {
+    $cfg = $ctx.cfg; $state = $ctx.state
+    $votes = $L['_votes']
+    if ($null -eq $votes -or $votes.Count -eq 0) { return }
+    $now = Get-NexUnixNow
+    if ($state.Contains('votesOff') -and $now -lt (Get-NexLong $state['votesOff'])) { return }
+    $h = Get-NexSha256 (ConvertTo-NexJson $votes)
+    if ($state.Contains('votesHash') -and $state['votesHash'] -eq $h) { return }
+    try {
+        [void](Invoke-NexHttp $cfg 'POST' '/rest/v1/rpc/nexloot_votes_push' ([ordered]@{ p_guild = $cfg.guild; p_votes = $votes; p_secret = $cfg.password }))
+    } catch {
+        if (Test-NexMissingRpc ([string]$_) 'nexloot_votes_push') { $state['votesOff'] = $now + 21600; return }
+        throw
+    }
+    $state['votesHash'] = $h
+}
 
 function Format-NexConflictReport($d, $L, $W, $items) {
     $lines = New-Object System.Collections.ArrayList
@@ -1119,7 +1382,7 @@ function Format-NexConflictReport($d, $L, $W, $items) {
 function Invoke-NexSync($ctx) {
     $cfg = $ctx.cfg
     $state = $ctx.state
-    $res = @{ Action = 'none'; Message = ''; Notify = $false; Conflict = $false; ReportPath = $null; WebRev = $null; LocalRev = $null; Target = $null; Web = $null; Local = $null }
+    $res = @{ Action = 'none'; Message = ''; Notify = $false; Conflict = $false; ReportPath = $null; WebRev = $null; LocalRev = $null; Target = $null; Web = $null; Local = $null; PrioError = $null; VoteError = $null; JoinError = $null }
     $L = $null
     try { $L = Read-NexSV $cfg.svPath } catch {
         $res.Action = 'svError'; $res.Message = 'WoW-Daten gerade nicht lesbar (WoW speichert noch?): ' + $_.Exception.Message
@@ -1160,6 +1423,17 @@ function Invoke-NexSync($ctx) {
         }
     }
 
+    # 1.13: Prio-Listen und Stimmen des Loot Council (NexLoot 0.50). Klappt das nicht, laeuft der Rest trotzdem.
+    $prioW = $null
+    if ($null -ne $L) {
+        try { $prioW = Update-NexPrio $ctx $L $now } catch { $res.PrioError = [string]$_ }
+        try { Push-NexVotes $ctx $L } catch { $res.VoteError = [string]$_ }
+    }
+    # 1.13: Beitritte und Rerolls, die die Webapp noch nicht hat - beim Hochladen sind sie schon im Stand
+    if ($null -ne $W -and $null -ne $target -and -not $d.Push) {
+        try { [void](Push-NexMeta $ctx $target $W) } catch { $res.JoinError = [string]$_ }
+    }
+
     # 1.8: Raid-Setups aus der Webapp (hoechstens jede Minute abfragen; klappt das nicht, bleibt der letzte Stand)
     $setups = $null
     try { [void](Update-NexSetupsFeed $ctx $now) } catch { }
@@ -1167,12 +1441,13 @@ function Invoke-NexSync($ctx) {
     if ($null -ne $target -and $cfg.addonPath) {
         $wdPath = Join-Path $cfg.addonPath 'WebData.lua'
         $sh = ''; if ($null -ne $setups) { $sh = [string]$setups['h'] }
-        $h = Get-NexSha256 ((ConvertTo-NexJson $target['rev']) + (Get-NexCoreJson $target) + (ConvertTo-NexJson $target['perm']) + (ConvertTo-NexJson $target['sessions']) + (ConvertTo-NexJson $target['wipes']) + $sh)
+        $ph = ''; if ($null -ne $prioW) { $ph = ConvertTo-NexJson $prioW }
+        $h = Get-NexSha256 ((ConvertTo-NexJson $target['rev']) + (Get-NexCoreJson $target) + (ConvertTo-NexJson $target['perm']) + (ConvertTo-NexJson $target['sessions']) + (ConvertTo-NexJson $target['wipes']) + $sh + $ph)
         $baseRev = $null; if ($null -ne $L) { $baseRev = [long]$L['rev'] }
         $last = $null; if ($state.Contains('webData')) { $last = $state['webData'] }
         $stale = ($null -eq $last) -or ($last['hash'] -ne $h) -or ((Get-NexLong $last['baseRev'] (-1)) -ne (Get-NexLong $baseRev (-1))) -or ($now - (Get-NexLong $last['at']) -ge 1200) -or -not (Test-Path -LiteralPath $wdPath)
         if ($stale -and (Test-Path -LiteralPath $cfg.addonPath)) {
-            Write-NexWebData $wdPath $target $baseRev $now $setups
+            Write-NexWebData $wdPath $target $baseRev $now $setups $prioW
             $state['webData'] = [ordered]@{ hash = $h; rev = [long]$target['rev']; baseRev = $baseRev; at = $now }
         }
     }
@@ -1214,7 +1489,7 @@ function Invoke-NexSync($ctx) {
 # Wer postet? Der Companion des Raidleiters (Host der Session) sofort, alle anderen erst nach 30-40 Minuten
 # (falls der Host keinen Companion mit Webhook hat). Gepostet wird pro Session einmal ("dp" in der Webapp).
 # ---------------------------------------------------------------------------------------------
-$script:NexKeyLabels = @{ 'UPC' = 'Nex-Coins'; 'UP' = 'Upgrade'; 'ROS' = 'Raid OS'; 'OS' = 'OS/PvP'; 'TM' = 'Transmog'; 'PASS' = 'Passen'
+$script:NexKeyLabels = @{ 'BIS' = 'BiS'; 'UPC' = 'Nex-Coins'; 'UP' = 'Upgrade'; 'ROS' = 'Raid OS'; 'OS' = 'Offspec'; 'TM' = 'Transmog'; 'PASS' = 'Passen'
     'MAN' = 'Von Hand'; 'DE' = 'Entzaubern'; 'AUTO' = 'Automatisch' }
 $script:NexCoinKeys = @{ 'C' = $true; 'CG' = $true; 'V' = $true; 'CD' = $true }
 
@@ -1275,8 +1550,8 @@ function Get-NexItemLink($items, [string] $id) {
     return ('[{0}]({1}{2})' -f (ConvertTo-NexDiscordText $name), $script:NexWowhead, $id)
 }
 
-# Nachrichten fuer eine Session (meist eine): oben der Raid mit Items und Raid-Punkten, darunter die Nex-Coins
-# (untereinander, sortiert). Wird es fuer Discord zu lang, kommen die Coins in eine zweite Nachricht.
+# Nachrichten fuer eine Session (meist eine): oben der Raid mit Items (1.13: mit Council-Ergebnis) und Raid-Punkten.
+# Nex-Coins (untereinander, sortiert) nur noch, wenn in diesem Raid Coins geaendert wurden (alte Sessions, vor NexLoot 0.50).
 function New-NexDiscordMessages($target, $e, [string] $WebUrl = '') {
     $sid = Get-NexLong $e['sid']
     $items = $target['items']
@@ -1304,7 +1579,8 @@ function New-NexDiscordMessages($target, $e, [string] $WebUrl = '') {
         $label = Get-NexKeyLabel $target ([string]$h['key'])
         $cost = Get-NexLong $h['cost']
         $c = ''; if ($cost -gt 0) { $c = ' · −' + $cost + ' Coins' } elseif ($cost -lt 0) { $c = ' · +' + (-$cost) + ' Coins' }
-        [void]$itemLines.Add('**' + $lk + "**`n" + $arrow + ' **' + (ConvertTo-NexDiscordText ([string]$h['name'])) + '** · ' + $label + $c)
+        $cw = ''; if ([string]$h['why']) { $cw = ' · ' + (ConvertTo-NexDiscordText ([string]$h['why'])) } # 1.13: "Council 3:1" / "Plündermeister"
+        [void]$itemLines.Add('**' + $lk + "**`n" + $arrow + ' **' + (ConvertTo-NexDiscordText ([string]$h['name'])) + '** · ' + $label + $c + $cw)
     }
     $none = New-Object System.Collections.ArrayList
     foreach ($it in @($e['items'])) {
@@ -1341,6 +1617,8 @@ function New-NexDiscordMessages($target, $e, [string] $WebUrl = '') {
     $head += ' Uhr' + "`n" + (Get-NexEmoji 0x1F451) + ' Raidleiter: **' + (ConvertTo-NexDiscordText ([string]$e['host'])) + '**'
     $mem = $e['members']
     if ($null -ne $mem -and @($mem).Count -gt 0) { $head += ' · ' + (Get-NexEmoji 0x1F465) + ' **' + @($mem).Count + '** dabei' }
+    $bch = $e['bench'] # 1.13: Ersatzbank laut Raid-Setup (NexLoot 0.50)
+    if ($null -ne $bch -and @($bch).Count -gt 0) { $head += ' (+' + @($bch).Count + ' Ersatzbank)' }
     # Raid: Items, Kein Interesse, Raid-Punkte (zur Not werden Items gekuerzt - alles steht in der Webapp)
     $tail = ''
     if ($none.Count -gt 0) { $tail += "`n" + (Get-NexEmoji 0x1F6AB) + ' Kein Interesse: ' + ($none -join ', ') }
@@ -1376,14 +1654,19 @@ function New-NexDiscordMessages($target, $e, [string] $WebUrl = '') {
     }
     $embeds = New-Object System.Collections.ArrayList
     [void]$embeds.Add($raid)
-    $coinHead = '## ' + (Get-NexEmoji 0x1F4B0) + ' Nex-Coins'
-    $parts = Split-NexLines $coinLines (4000 - $coinHead.Length - 20)
-    for ($j = 0; $j -lt $parts.Count; $j++) {
-        $hd = $coinHead; if ($j -gt 0) { $hd += ' (Fortsetzung)' }
-        [void]$embeds.Add([ordered]@{ description = ($hd + "`n" + $parts[$j]); color = 16765184 })
+    # 1.13 (NexLoot 0.50, Loot Council): keine Nex-Coins-Liste mehr - nur noch, wenn in diesem Raid doch Coins geaendert wurden
+    $coinRaid = $false; foreach ($n in $delta.Keys) { if ((Get-NexLong $delta[$n]) -ne 0) { $coinRaid = $true; break } }
+    if ($coinRaid) {
+        $coinHead = '## ' + (Get-NexEmoji 0x1F4B0) + ' Nex-Coins'
+        $parts = Split-NexLines $coinLines (4000 - $coinHead.Length - 20)
+        for ($j = 0; $j -lt $parts.Count; $j++) {
+            $hd = $coinHead; if ($j -gt 0) { $hd += ' (Fortsetzung)' }
+            [void]$embeds.Add([ordered]@{ description = ($hd + "`n" + $parts[$j]); color = 16765184 })
+        }
     }
     $last = $embeds[$embeds.Count - 1]
-    $last['footer'] = [ordered]@{ text = ('NexLoot · Stand ' + $target['rev'] + ' · Coins nach dem Raid') }
+    $ft = 'NexLoot · Stand ' + $target['rev']; if ($coinRaid) { $ft += ' · Coins nach dem Raid' } else { $ft += ' · Loot Council' }
+    $last['footer'] = [ordered]@{ text = $ft }
     if ($stop -gt 0) { $last['timestamp'] = ([DateTime]'1970-01-01').AddSeconds([double]$stop).ToString('yyyy-MM-ddTHH:mm:ssZ', $script:NexInv) }
     # auf Nachrichten verteilen: je hoechstens 10 Embeds und 5800 Zeichen
     $msgs = New-Object System.Collections.ArrayList
@@ -1468,7 +1751,8 @@ function New-NexDiscordCorrection($target, $e, $Diff, [string] $WebUrl = '') {
                 $back = ''; if ($cost -gt 0) { $back = ' · ' + $cost + ' Coins zurück' }
                 [void]$loot.Add($minus + ' ~~**' + $lk + "**~~`n" + $arrow + ' ~~**' + $nm + '**~~ · zurückgenommen' + $back)
             } else {
-                [void]$loot.Add($plus + ' **' + $lk + "**`n" + $arrow + ' **' + $nm + '** · ' + (Get-NexKeyLabel $target $kk) + $c)
+                $cw = ''; if ([string]$h['why']) { $cw = ' · ' + (ConvertTo-NexDiscordText ([string]$h['why'])) } # 1.13: Council-Ergebnis
+                [void]$loot.Add($plus + ' **' + $lk + "**`n" + $arrow + ' **' + $nm + '** · ' + (Get-NexKeyLabel $target $kk) + $c + $cw)
             }
             if ($cost -ne 0) { [void]$who.Add([string]$h['name']) }
         }
@@ -1775,7 +2059,8 @@ function Invoke-NexDiscord($ctx, $res, [long] $Now = 0) {
 # 1.7: Gildenuebersicht und Meilensteine (NexLoot 0.29)
 # Das Addon eines Offiziers merkt sich die Gildenliste (NexLootDB.rosters[Gilde]) und die Infos der Spieler
 # (NexLootDB.minfo: Rolle, Talente, Berufe). Nach jedem Speichern im Spiel laedt die App die Liste hoch
-# (nexloot_roster). Die Datenbank erkennt Level 25/40/60 und traegt jeden Meilenstein genau einmal ein.
+# (nexloot_roster). Die Datenbank erkennt Level 40/45/60 und traegt jeden Meilenstein genau einmal ein
+# (1.8.3: 40 = Dual-Spec fuer 50 Gold, 45 und 60 = Legacy-Punkte; bis 1.8.2 auch 25).
 # Eine App mit Discord-Webhook holt neue Meilensteine ab (nexloot_ms_claim reserviert sie, damit nur einer
 # postet) und postet sie; klappt das Posten nicht, gibt sie sie wieder frei (nexloot_ms_release).
 # ---------------------------------------------------------------------------------------------
@@ -1880,6 +2165,215 @@ function Invoke-NexRoster($ctx, $res, [long] $Now = 0) {
     return $out
 }
 
+# 1.9: Rezepte hochladen (NexLoot 0.31). Nur Listen, die sich seit dem letzten Mal geaendert haben, und nur
+# von Spielern, die in der Gildenliste stehen (Twinks in anderen Gilden bleiben draussen).
+# state.recipesUp = { "Name|Beruf" = "Pruefsumme|at|Skill" }, state.rnamesUp = { Kennung = Name } (+ rnamesLang)
+function Get-NexRecipeWork($L, $M, $Cache, [long] $Now) {
+    $work = @{ Items = (New-Object System.Collections.ArrayList); Cur = (New-Object System.Collections.Specialized.OrderedDictionary) }
+    $rc = ConvertTo-NexMap $L['_recipes']
+    foreach ($n in (Get-NexSortedKeys $rc)) {
+        if (-not $M.Contains([string]$n)) { continue }
+        $profs = ConvertTo-NexMap $rc[$n]
+        foreach ($p in (Get-NexSortedKeys $profs)) {
+            $e = $profs[$p]
+            if (-not ([string]$p -cmatch '^[A-Z]{2,3}$')) { continue }
+            $key = [string]$n + '|' + [string]$p
+            $ids = [string](Get-NexField $e 'l')
+            $at = Get-NexLong (Get-NexField $e 'at')
+            if (-not ($e -is [System.Collections.IDictionary]) -or $ids -cnotmatch '^[is]\d{1,9}(,[is]\d{1,9})*$' -or $at -le 0) {
+                if ($Cache.Contains($key)) { $work.Cur[$key] = $Cache[$key] } # (unlesbar: so lassen, nicht als abgelegt melden)
+                continue
+            }
+            $h = [string](Get-NexField $e 'h')
+            $s = Get-NexLong (Get-NexField $e 's')
+            $sig = $h + '|' + $at + '|' + $s
+            $work.Cur[$key] = $sig
+            if ([string]$Cache[$key] -cne $sig) {
+                $x = [ordered]@{ n = [string]$n; p = [string]$p; at = $at; h = $h; l = $ids }
+                if ($s -gt 0) { $x['s'] = $s }
+                [void]$work.Items.Add($x)
+            }
+        }
+    }
+    # schon einmal hochgeladen, jetzt weg: Beruf abgelegt (nur bei Spielern, die noch in der Gilde sind)
+    foreach ($key in @($Cache.Keys)) {
+        if ($work.Cur.Contains([string]$key)) { continue }
+        $parts = ([string]$key).Split('|')
+        if ($parts.Count -ne 2 -or -not $M.Contains($parts[0])) { continue }
+        [void]$work.Items.Add([ordered]@{ n = $parts[0]; p = $parts[1]; at = $Now; del = $true })
+    }
+    return $work
+}
+
+function Invoke-NexRecipes($ctx, $res, [long] $Now = 0) {
+    $cfg = $ctx.cfg
+    $state = $ctx.state
+    $out = @{ Uploaded = $false; Lists = 0; Removed = 0; Names = 0; Message = ''; Error = '' }
+    if ($Now -le 0) { $Now = Get-NexUnixNow }
+    if ($null -eq $res -or $null -eq $res.Local) { return $out }
+    $L = $res.Local
+    if (-not ($L['_recipes'] -is [System.Collections.IDictionary])) { return $out } # (Addon vor 0.31 oder kein Offizier)
+    if ($state.Contains('recipesWait') -and (Get-NexLong $state['recipesWait']) -gt $Now) { return $out }
+    $sel = Select-NexRoster $L ([string]$cfg.guild)
+    if ($null -eq $sel.R) { return $out } # (ohne Gildenliste ist unklar, wer in der Gilde ist)
+    $M = ConvertTo-NexMap (Get-NexField $sel.R 'm')
+    $cache = ConvertTo-NexMap $state['recipesUp']
+    $work = Get-NexRecipeWork $L $M $cache $Now
+    $lang = [string]$L['_rnLang']; if (-not $lang) { $lang = 'deDE' }
+    $nc = ConvertTo-NexMap $state['rnamesUp']
+    if ([string]$state['rnamesLang'] -cne $lang) { $nc = New-Object System.Collections.Specialized.OrderedDictionary }
+    $names = New-Object System.Collections.ArrayList
+    $rn = ConvertTo-NexMap $L['_rnames']
+    foreach ($id in (Get-NexSortedKeys $rn)) {
+        $v = $rn[$id]
+        if ([string]$id -cmatch '^[is]\d{1,9}$' -and $v -is [string] -and $v.Trim() -ne '' -and [string]$nc[[string]$id] -cne $v) { [void]$names.Add(@([string]$id, $v)) }
+    }
+    if ($work.Items.Count -eq 0 -and $names.Count -eq 0) {
+        if (-not $state.Contains('recipesUp')) { $state['recipesUp'] = $work.Cur }
+        return $out
+    }
+    # in Stuecken: hoechstens 150 Listen bzw. 1500 Namen pro Aufruf
+    $i = 0; $j = 0
+    while ($i -lt $work.Items.Count -or $j -lt $names.Count) {
+        $part = New-Object System.Collections.ArrayList
+        while ($i -lt $work.Items.Count -and $part.Count -lt 150) { [void]$part.Add($work.Items[$i]); $i++ }
+        $np = New-Object System.Collections.Specialized.OrderedDictionary
+        while ($j -lt $names.Count -and $np.Count -lt 1500) { $np[$names[$j][0]] = $names[$j][1]; $j++ }
+        $body = [ordered]@{ p_guild = $cfg.guild; p_items = $part; p_names = $np; p_lang = $lang; p_by = $cfg.name; p_secret = $cfg.password }
+        try {
+            [void](Invoke-NexHttp $cfg 'POST' '/rest/v1/rpc/nexloot_recipes_put' $body)
+        } catch {
+            $msg = $_.Exception.Message
+            if (Test-NexMissingRpc $msg 'nexloot_recipes_put') {
+                $out.Error = 'Rezepte: In Supabase fehlt noch nexloot_rezepte.sql (einmal im SQL Editor ausführen).'
+                $state['recipesWait'] = $Now + 3600
+            } else {
+                $out.Error = 'Rezepte nicht hochgeladen: ' + $msg
+                $state['recipesWait'] = $Now + 300
+            }
+            break
+        }
+        # geschafft: diesen Teil merken
+        foreach ($x in $part) {
+            $key = $x['n'] + '|' + $x['p']
+            if ($x.Contains('del')) { $cache.Remove($key); $out.Removed++ } else { $cache[$key] = $work.Cur[$key]; $out.Lists++ }
+        }
+        foreach ($k in $np.Keys) { $nc[$k] = $np[$k]; $out.Names++ }
+        $state['recipesUp'] = $cache
+        $state['rnamesUp'] = $nc
+        $state['rnamesLang'] = $lang
+        $state['recipesUpAt'] = $Now
+    }
+    if ($out.Lists -gt 0 -or $out.Removed -gt 0 -or $out.Names -gt 0) {
+        $out.Uploaded = $true
+        if (-not $out.Error) { $state.Remove('recipesWait') }
+        $parts = @()
+        if ($out.Lists -gt 0) { $parts += ([string]$out.Lists + ' Rezeptlisten') }
+        if ($out.Removed -gt 0) { $parts += ([string]$out.Removed + ' abgelegte Berufe') }
+        if ($out.Names -gt 0) { $parts += ([string]$out.Names + ' Rezeptnamen') }
+        $out.Message = 'Rezepte hochgeladen (' + ($parts -join ', ') + ').'
+    }
+    return $out
+}
+
+# 1.10: Ausruestung hochladen (NexLoot 0.35). Nur Listen, die sich seit dem letzten Mal geaendert haben oder neu
+# bestaetigt sind (hoechstens einmal am Tag), und nur von Spielern, die in der Gildenliste stehen.
+# Namen in der Spielsprache des Offiziers: Items aus den Rezeptnamen (rnames "i123"), Verzauberungen aus enames ("e456").
+# state.gearUp = { Name = "Pruefsumme|at|Tag" }, state.gnamesUp = { Kennung = Name } (+ gnamesLang)
+$script:NexGearList = '^\d{1,2}:\d{1,9}:\d{1,7}:\d{1,4}:\d(:-?\d{1,7})?(,\d{1,2}:\d{1,9}:\d{1,7}:\d{1,4}:\d(:-?\d{1,7})?){0,18}$'
+function Get-NexGearWork($L, $M, $Cache) {
+    $work = @{ Items = (New-Object System.Collections.ArrayList); Cur = (New-Object System.Collections.Specialized.OrderedDictionary); Ids = (New-Object 'System.Collections.Generic.SortedSet[string]' ([StringComparer]::Ordinal)) }
+    $gr = ConvertTo-NexMap $L['_gear']
+    foreach ($n in (Get-NexSortedKeys $gr)) {
+        if (-not $M.Contains([string]$n)) { continue }
+        $e = $gr[$n]
+        if (-not ($e -is [System.Collections.IDictionary])) { continue }
+        $l = [string](Get-NexField $e 'l')
+        $at = Get-NexLong (Get-NexField $e 'at')
+        if ($l -cnotmatch $script:NexGearList -or $at -le 0) { continue }
+        foreach ($tok in $l.Split(',')) {
+            $f = $tok.Split(':')
+            [void]$work.Ids.Add('i' + $f[1])
+            if ($f[2] -ne '0') { [void]$work.Ids.Add('e' + $f[2]) }
+        }
+        $h = [string](Get-NexField $e 'h')
+        $rt = Get-NexLong (Get-NexField $e 'rt')
+        $sig = $h + '|' + $at + '|' + [long][math]::Floor($rt / 86400)
+        $work.Cur[[string]$n] = $sig
+        if ([string]$Cache[[string]$n] -cne $sig) {
+            $x = [ordered]@{ n = [string]$n; at = $at; h = $h; l = $l }
+            if ($rt -gt 0) { $x['v'] = $rt }
+            [void]$work.Items.Add($x)
+        }
+    }
+    return $work
+}
+
+function Invoke-NexGear($ctx, $res, [long] $Now = 0) {
+    $cfg = $ctx.cfg
+    $state = $ctx.state
+    $out = @{ Uploaded = $false; Lists = 0; Names = 0; Message = ''; Error = '' }
+    if ($Now -le 0) { $Now = Get-NexUnixNow }
+    if ($null -eq $res -or $null -eq $res.Local) { return $out }
+    $L = $res.Local
+    if (-not ($L['_gear'] -is [System.Collections.IDictionary])) { return $out } # (Addon vor 0.35 oder kein Offizier)
+    if ($state.Contains('gearWait') -and (Get-NexLong $state['gearWait']) -gt $Now) { return $out }
+    $sel = Select-NexRoster $L ([string]$cfg.guild)
+    if ($null -eq $sel.R) { return $out } # (ohne Gildenliste ist unklar, wer in der Gilde ist)
+    $M = ConvertTo-NexMap (Get-NexField $sel.R 'm')
+    $cache = ConvertTo-NexMap $state['gearUp']
+    $work = Get-NexGearWork $L $M $cache
+    $lang = [string]$L['_rnLang']; if (-not $lang) { $lang = 'deDE' }
+    $nc = ConvertTo-NexMap $state['gnamesUp']
+    if ([string]$state['gnamesLang'] -cne $lang) { $nc = New-Object System.Collections.Specialized.OrderedDictionary }
+    $rn = ConvertTo-NexMap $L['_rnames']
+    $en = ConvertTo-NexMap $L['_enames']
+    $names = New-Object System.Collections.ArrayList
+    foreach ($id in $work.Ids) {
+        if ($id.StartsWith('i')) { $v = $rn[$id] } else { $v = $en[$id] }
+        if ($v -is [string] -and $v.Trim() -ne '' -and [string]$nc[$id] -cne $v) { [void]$names.Add(@($id, $v)) }
+    }
+    if ($work.Items.Count -eq 0 -and $names.Count -eq 0) { return $out }
+    # in Stuecken: hoechstens 100 Listen bzw. 1500 Namen pro Aufruf
+    $i = 0; $j = 0
+    while ($i -lt $work.Items.Count -or $j -lt $names.Count) {
+        $part = New-Object System.Collections.ArrayList
+        while ($i -lt $work.Items.Count -and $part.Count -lt 100) { [void]$part.Add($work.Items[$i]); $i++ }
+        $np = New-Object System.Collections.Specialized.OrderedDictionary
+        while ($j -lt $names.Count -and $np.Count -lt 1500) { $np[$names[$j][0]] = $names[$j][1]; $j++ }
+        $body = [ordered]@{ p_guild = $cfg.guild; p_items = $part; p_names = $np; p_lang = $lang; p_by = $cfg.name; p_secret = $cfg.password }
+        try {
+            [void](Invoke-NexHttp $cfg 'POST' '/rest/v1/rpc/nexloot_gear_put' $body)
+        } catch {
+            $msg = $_.Exception.Message
+            if (Test-NexMissingRpc $msg 'nexloot_gear_put') {
+                $out.Error = 'Ausrüstung: In Supabase fehlt noch nexloot_ausruestung.sql (einmal im SQL Editor ausführen).'
+                $state['gearWait'] = $Now + 3600
+            } else {
+                $out.Error = 'Ausrüstung nicht hochgeladen: ' + $msg
+                $state['gearWait'] = $Now + 300
+            }
+            break
+        }
+        # geschafft: diesen Teil merken
+        foreach ($x in $part) { $cache[$x['n']] = $work.Cur[$x['n']]; $out.Lists++ }
+        foreach ($k in $np.Keys) { $nc[$k] = $np[$k]; $out.Names++ }
+        $state['gearUp'] = $cache
+        $state['gnamesUp'] = $nc
+        $state['gnamesLang'] = $lang
+        $state['gearUpAt'] = $Now
+    }
+    if ($out.Lists -gt 0 -or $out.Names -gt 0) {
+        $out.Uploaded = $true
+        if (-not $out.Error) { $state.Remove('gearWait') }
+        $parts = @()
+        if ($out.Lists -gt 0) { $parts += ([string]$out.Lists + ' Spieler') }
+        if ($out.Names -gt 0) { $parts += ([string]$out.Names + ' Namen') }
+        $out.Message = 'Ausrüstung hochgeladen (' + ($parts -join ', ') + ').'
+    }
+    return $out
+}
+
 # Discord-Text fuer Meilensteine (eine Nachricht, oben die fruehesten)
 function New-NexMilestoneMessages($Items, [string] $WebUrl = '') {
     $lines = New-Object System.Collections.ArrayList
@@ -1888,13 +2382,13 @@ function New-NexMilestoneMessages($Items, [string] $WebUrl = '') {
         $c = [string]$x['class']; if ($script:NexClassDe.ContainsKey($c)) { $n += ' (' + $script:NexClassDe[$c] + ')' }
         $v = Get-NexLong $x['value']; $pl = Get-NexLong $x['place']
         if ($v -eq 60) {
-            if ($pl -eq 1) { $l = (Get-NexEmoji 0x1F3C6) + ' ' + $n + ' ist **Level 60** – der erste 60er der Gilde!' }
-            elseif ($pl -ge 2 -and $pl -le 10) { $l = (Get-NexEmoji 0x1F3C6) + ' ' + $n + ' ist **Level 60** – Platz ' + $pl + ' in der Gilde.' }
-            else { $l = (Get-NexEmoji 0x1F3C6) + ' ' + $n + ' ist **Level 60**!' }
+            if ($pl -eq 1) { $l = (Get-NexEmoji 0x1F3C6) + ' ' + $n + ' ist **Level 60** – der erste 60er der Gilde! Legacy-Punkte verdient.' }
+            elseif ($pl -ge 2 -and $pl -le 10) { $l = (Get-NexEmoji 0x1F3C6) + ' ' + $n + ' ist **Level 60** – Platz ' + $pl + ' in der Gilde. Legacy-Punkte verdient.' }
+            else { $l = (Get-NexEmoji 0x1F3C6) + ' ' + $n + ' ist **Level 60** – Legacy-Punkte verdient!' }
+        } elseif ($v -eq 45) {
+            $l = (Get-NexEmoji 0x1F389) + ' ' + $n + ' hat **Level 45** erreicht – Legacy-Punkte verdient!'
         } elseif ($v -eq 40) {
-            $l = (Get-NexEmoji 0x2694, 0xFE0F) + ' ' + $n + ' hat **Level 40** erreicht – Legacy-Punkte verdient, und ab jetzt geht Dual-Spec (10 Gold beim Lehrer).'
-        } elseif ($v -eq 25) {
-            $l = (Get-NexEmoji 0x1F389) + ' ' + $n + ' hat **Level 25** erreicht – Legacy-Punkte verdient!'
+            $l = (Get-NexEmoji 0x2694, 0xFE0F) + ' ' + $n + ' hat **Level 40** erreicht – ab jetzt geht Dual-Spec (50 Gold beim Lehrer).'
         } else {
             $l = (Get-NexEmoji 0x1F389) + ' ' + $n + ' hat **Level ' + $v + '** erreicht.'
         }
@@ -1975,11 +2469,99 @@ function Get-NexSetupNames($v, [int] $Max) {
     return , $l
 }
 
+# 1.12: Kategorien (Webapp 0.41, z. B. zwei getrennte Runs) -> Abschnitte der Gruppen wie in der Webapp: { g = erste Gruppe (ab 1), n = Name }.
+# data.cats = [{ g: 0, n: "Gruppe 1" }, { g: 2, n: "Gruppe 2" }] (g ab 0); ungueltige/doppelte weg; Gruppen vor der ersten Kategorie: n = ''.
+# Ohne Kategorien: leere Liste.
+function Get-NexSetupCats($d, [int] $ng) {
+    $out = New-Object System.Collections.ArrayList
+    if (-not ($d -is [System.Collections.IDictionary]) -or -not ($d['cats'] -is [System.Collections.IList])) { return , $out }
+    $seen = @{}
+    foreach ($c in $d['cats']) {
+        if (-not ($c -is [System.Collections.IDictionary]) -or -not (Test-NexNumber $c['g'])) { continue }
+        $gd = [math]::Floor([double]$c['g'])
+        if ($gd -lt 0 -or $gd -ge $ng) { continue }
+        $g = [int]$gd
+        if ($seen.ContainsKey($g)) { continue }
+        $n = ''; if ($c['n'] -is [string]) { $n = ([string]$c['n']).Trim(); if ($n.Length -gt 40) { $n = $n.Substring(0, 40).Trim() } }
+        $seen[$g] = $n
+    }
+    if ($seen.Count -eq 0) { return , $out }
+    if (-not $seen.ContainsKey(0)) { $e = New-Object System.Collections.Specialized.OrderedDictionary; $e['g'] = [long]1; $e['n'] = ''; [void]$out.Add($e) }
+    for ($i = 0; $i -lt $ng; $i++) {
+        if (-not $seen.ContainsKey($i)) { continue }
+        $e = New-Object System.Collections.Specialized.OrderedDictionary; $e['g'] = [long]($i + 1); $e['n'] = [string]$seen[$i]; [void]$out.Add($e)
+    }
+    return , $out
+}
+
+# 1.11: data.buffs = { ids, have, assign } -> fuers Addon eine Liste { id, m, ok, a = { { n, g = { 1, 2 }, t } } }
+# ids: Must-haves der Gilde (m = true), have: was im Raid vorhanden ist (ok), assign: wer was macht - "Name", { n, g = Gruppen } oder { n, t = Ziel }
+# (Seelenstein, Anregen, Seele der Macht). Einträge ohne Must-have kommen mit, wenn sie vorhanden oder zugeteilt sind (Übersicht „Im Raid“).
+# 1.12: $NC = Zahl der Kategorien: dann oc = { vorhanden je Kategorie } (aus haveC) und hoechstens 5 Zuteilungen je Kategorie ($MaxA).
+function ConvertTo-NexSetupBuffs($b, [int] $MaxA = 5, [int] $NC = 0) {
+    $out = New-Object System.Collections.ArrayList
+    if (-not ($b -is [System.Collections.IDictionary])) { return , $out }
+    $have = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($x in @($b['have'])) { if ($x -is [string]) { [void]$have.Add($x) } }
+    $must = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($x in @($b['ids'])) { if ($x -is [string]) { [void]$must.Add($x) } }
+    $asg = $b['assign']
+    $hc = $null # 1.12: je Kategorie, was dort vorhanden ist (nur wenn es genau zu den Kategorien passt)
+    if ($NC -gt 0 -and $b['haveC'] -is [System.Collections.IList] -and $b['haveC'].Count -eq $NC) {
+        $hc = New-Object System.Collections.ArrayList
+        foreach ($l in $b['haveC']) {
+            $hs = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+            foreach ($x in @($l)) { if ($x -is [string]) { [void]$hs.Add($x) } }
+            [void]$hc.Add($hs)
+        }
+    }
+    $order = New-Object System.Collections.ArrayList
+    foreach ($x in (@($b['ids']) + @($b['have']))) { if ($x -is [string] -and -not $order.Contains($x)) { [void]$order.Add($x) } }
+    if ($asg -is [System.Collections.IDictionary]) { foreach ($k in @($asg.Keys)) { if ($k -is [string] -and -not $order.Contains($k)) { [void]$order.Add($k) } } }
+    foreach ($id in $order) {
+        if ($id -cnotmatch '^[a-z0-9]{1,16}$') { continue }
+        if ($out.Count -ge 60) { break }
+        $al = New-Object System.Collections.ArrayList
+        if ($asg -is [System.Collections.IDictionary] -and $asg.Contains($id) -and $asg[$id] -is [System.Collections.IList]) {
+            foreach ($x in $asg[$id]) {
+                if ($al.Count -ge $MaxA) { break }
+                $n = $null; $g = $null; $t = $null
+                if ($x -is [string]) { $n = $x }
+                elseif ($x -is [System.Collections.IDictionary] -and $x['n'] -is [string]) { $n = [string]$x['n']; $g = $x['g']; if ($x['t'] -is [string]) { $t = ([string]$x['t']).Trim() } }
+                if ($null -eq $n -or $n.Trim() -eq '' -or $n.Length -gt 64) { continue }
+                $a = New-Object System.Collections.Specialized.OrderedDictionary
+                $a['n'] = $n.Trim()
+                $gl = New-Object System.Collections.ArrayList
+                foreach ($v in @($g)) {
+                    if ((Test-NexNumber $v) -and [double]$v -ge 1 -and [double]$v -le 8 -and [math]::Floor([double]$v) -eq [double]$v -and -not $gl.Contains([long]$v)) { [void]$gl.Add([long]$v) }
+                }
+                if ($gl.Count -gt 0) { $a['g'] = $gl }
+                if ($t -and $t.Length -le 64) { $a['t'] = $t }
+                [void]$al.Add($a)
+            }
+        }
+        if (-not $must.Contains($id) -and -not $have.Contains($id) -and $al.Count -eq 0) { continue }
+        $e = New-Object System.Collections.Specialized.OrderedDictionary
+        $e['id'] = $id
+        if ($must.Contains($id)) { $e['m'] = $true }
+        $e['ok'] = $have.Contains($id)
+        if ($null -ne $hc) {
+            $oc = New-Object System.Collections.ArrayList
+            foreach ($hs in $hc) { [void]$oc.Add($hs.Contains($id)) }
+            $e['oc'] = $oc
+        }
+        if ($al.Count -gt 0) { $e['a'] = $al }
+        [void]$out.Add($e)
+    }
+    return , $out
+}
+
 # Antwort von nexloot_setups_live -> was in WebData.lua steht (setups = { at, h, list, people })
 function ConvertTo-NexSetupsFeed($f) {
     $o = New-Object System.Collections.Specialized.OrderedDictionary
     $o['at'] = Get-NexLong $f['at']
     $o['h'] = [string]$f['h']
+    $o['lvl'] = 3 # 1.12: Stand mit Kategorien (NexLoot ab 0.41 nimmt ihn lieber als einen aelteren ohne)
     $list = New-Object System.Collections.ArrayList
     foreach ($s in @($f['setups'])) {
         if (-not ($s -is [System.Collections.IDictionary])) { continue }
@@ -1994,6 +2576,13 @@ function ConvertTo-NexSetupsFeed($f) {
             foreach ($grp in @($d['groups'])) { if ($g.Count -lt 8) { [void]$g.Add((Get-NexSetupNames $grp 5)) } }
             $e['bench'] = Get-NexSetupNames $d['bench'] 100
             $e['out'] = Get-NexSetupNames $d['out'] 200
+            # 1.12: Kategorien (Webapp 0.41) - jede ist ein eigener Run; NexLoot ab 0.41 laedt ein und teilt ein je Kategorie
+            $ng = [int][math]::Max(1, [math]::Min(8, [math]::Round((Get-NexLong $s['size']) / 5)))
+            $cats = Get-NexSetupCats $d $ng
+            if ($cats.Count -gt 0) { $e['cats'] = $cats }
+            # 1.11: Must-haves und Zuteilungen (Webapp 0.39) - NexLoot ab 0.39 zeigt sie auf der Seite "Raid-Setup"
+            $bf = ConvertTo-NexSetupBuffs $d['buffs'] ([int][math]::Min(40, 5 * [math]::Max(1, $cats.Count))) $cats.Count
+            if ($bf.Count -gt 0) { $e['bf'] = $bf }
         }
         $e['g'] = $g
         [void]$list.Add($e)
@@ -2087,6 +2676,7 @@ function Join-NexSetupNames($Names, [string] $Sep = ', ', [int] $Max = 1000) {
 # Discord-Nachricht zu einem Setup (1.8.1: wie bei Raid-Helper - Gruppe fuer Gruppe untereinander, ein Spieler pro Zeile).
 # $Ids = Charakter -> Discord-Konto (aus der Webapp); $Ping = die Spieler aus Gruppen und Ersatzbank erwaehnen (@Name)
 # $Emojis (1.8.2) = Klasse -> Discord-Emoji: dann steht vorn das Klassen-Symbol und hinten nur bei Tank und Heiler die Rolle
+# 1.12: mit Kategorien (Webapp 0.41) eine Ueberschrift je Kategorie (Spieler / Plaetze, Rollen); Gruppen zaehlen durchgehend (wie Raid-Helper)
 function New-NexSetupMessage($Job, $People, [string] $WebUrl = '', $Ids = $null, [bool] $Ping = $false, $Emojis = $null) {
     $d = $Job['data']; if (-not ($d -is [System.Collections.IDictionary])) { $d = @{} }
     $emo = Get-NexClassEmojis $Emojis
@@ -2095,7 +2685,14 @@ function New-NexSetupMessage($Job, $People, [string] $WebUrl = '', $Ids = $null,
     $groups = @($d['groups'])
     $cnt = @{ T = 0; H = 0; D = 0; '' = 0 }; $n = 0
     $cls = @{}
-    $glist = New-Object System.Collections.ArrayList   # pro Gruppe mit Spielern: @(Nummer, @(@(Name, Rolle, Klasse), ...))
+    $glist = New-Object System.Collections.ArrayList   # pro Gruppe mit Spielern: @(Nummer, @(@(Name, Rolle, Klasse), ...), Kategorie)
+    $cats = Get-NexSetupCats $d $ng
+    $cof = @{}                                          # Gruppe (ab 0) -> Kategorie (ab 0)
+    for ($k = 0; $k -lt $cats.Count; $k++) {
+        $to = $ng; if ($k + 1 -lt $cats.Count) { $to = [int]$cats[$k + 1]['g'] - 1 }
+        for ($i = [int]$cats[$k]['g'] - 1; $i -lt $to; $i++) { $cof[$i] = $k }
+    }
+    $ccnt = @{}                                         # je Kategorie: @{ n; T; H; D; '' }
     $ment = New-Object System.Collections.ArrayList
     $mentSeen = @{}
     $addMention = {
@@ -2108,22 +2705,36 @@ function New-NexSetupMessage($Job, $People, [string] $WebUrl = '', $Ids = $null,
         $g = New-Object System.Collections.ArrayList; if ($i -lt $groups.Count) { $g = Get-NexSetupNames $groups[$i] 5 } # (ArrayList, nicht in @() packen)
         if ($g.Count -eq 0) { continue }
         $rows = New-Object System.Collections.ArrayList
+        $k = -1; $num = $i + 1
+        if ($cof.ContainsKey($i)) { $k = $cof[$i]; if (-not $ccnt.ContainsKey($k)) { $ccnt[$k] = @{ n = 0; T = 0; H = 0; D = 0; '' = 0 } } }
         foreach ($name in $g) {
             $r = Get-NexSetupRole $People $name
             $cnt[$r]++; $n++
+            if ($k -ge 0) { $ccnt[$k][$r]++; $ccnt[$k]['n']++ }
             $c = Get-NexSetupClass $People $name
             if ($c) { $cls[$c] = 1 + [int]$cls[$c] }
             [void]$rows.Add(@($name, $r, $c))
             & $addMention $name
         }
-        [void]$glist.Add(@(($i + 1), $rows))
+        [void]$glist.Add(@($num, $rows, $k))
     }
     # Gruppe fuer Gruppe, ein Spieler pro Zeile: mit Klassen-Symbol vorn (und Tank/Heiler hinten), sonst die Rolle vorn
     $fmt = {
         param([bool] $useEmo)
         $bl = New-Object System.Collections.ArrayList
+        $lastK = -1
         foreach ($gr in $glist) {
             $lines = New-Object System.Collections.ArrayList
+            $k = [int]$gr[2]
+            if ($k -ge 0 -and $k -ne $lastK) { # 1.12: Ueberschrift der Kategorie (ohne Namen: nur die Zahlen)
+                $lastK = $k; $cc0 = $ccnt[$k]
+                $to = $ng; if ($k + 1 -lt $cats.Count) { $to = [int]$cats[$k + 1]['g'] - 1 }
+                $head = ''; $cn = [string]$cats[$k]['n']; if ($cn) { $head = '__**' + (ConvertTo-NexDiscordText $cn) + '**__  ·  ' }
+                $head += '**' + $cc0['n'] + ' / ' + (($to - ([int]$cats[$k]['g'] - 1)) * 5) + '**  ·  ' + (Get-NexRoleEmoji 'T') + ' ' + $cc0['T'] + '  ' +
+                    (Get-NexRoleEmoji 'H') + ' ' + $cc0['H'] + '  ' + (Get-NexRoleEmoji 'D') + ' ' + $cc0['D']
+                if ($cc0[''] -gt 0) { $head += '  ' + (Get-NexRoleEmoji '') + ' ' + $cc0[''] }
+                [void]$lines.Add($head)
+            }
             [void]$lines.Add('**Gruppe ' + $gr[0] + ':**')
             foreach ($x in $gr[1]) {
                 $nm = ConvertTo-NexDiscordText ([string]$x[0]); $rr = [string]$x[1]; $cc = [string]$x[2]
